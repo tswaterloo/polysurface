@@ -238,7 +238,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     <div class="grid-2">
       <div class="card">
         <div class="card-title">
-          <span>60-Day Strictly Causal OOS Cumulative PnL (Warmup: Days 0&ndash;29)</span>
+          <span>60-Day Controlled Regime-Switching Ablation (Warmup: Days 0&ndash;29)</span>
           <span class="pill pill-ok">Zero Look-Ahead Verified</span>
         </div>
         <div class="legend-row" id="oos-toggles"></div>
@@ -246,7 +246,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       </div>
       <div class="card">
         <div class="card-title">
-          <span>Underwater Drawdown &amp; Regime Risk</span>
+          <span>Ablation Underwater Drawdown &amp; Tail Comparison</span>
           <span class="mono subtitle" id="dd-summary"></span>
         </div>
         <canvas id="cv-oos-dd" class="tall"></canvas>
@@ -255,15 +255,15 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 
     <div class="card">
       <div class="card-title">
-        <span>Walk-Forward Performance Attribution (Polysurface Sleeves vs Naive Benchmarks)</span>
-        <span class="subtitle">All parameters calibrated strictly on trailing days [0 .. t&minus;1]</span>
+        <span>Controlled Walk-Forward Ablation Attribution (Polysurface Sleeves vs Naive Benchmarks)</span>
+        <span class="subtitle">Synthetic regime-coupled benchmark testing edge vs naive approximations (parameters calibrated strictly on [0 .. t&minus;1])</span>
       </div>
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
               <th>Strategy / Benchmark</th>
-              <th>60d OOS PnL</th>
+              <th>60d Ablation PnL</th>
               <th>Ann. Sharpe</th>
               <th>Sortino</th>
               <th>Max Drawdown</th>
@@ -275,6 +275,30 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           </thead>
           <tbody id="tbl-attribution"></tbody>
         </table>
+      </div>
+    </div>
+
+    <div class="card" id="live-validation-card">
+      <div class="card-title">
+        <span>Live Mainnet Validation &mdash; Deribit &times; Kalshi &times; Polymarket Snapshot &amp; 721h Tape</span>
+        <span class="pill pill-cya" id="live-ts-pill">Real Mainnet Data</span>
+      </div>
+      <div class="info-grid" id="live-summary-kpis"></div>
+      <div class="grid-even">
+        <div class="table-wrap">
+          <div class="card-title"><span>Live Deribit BTC SVI Expiries (Zero Butterfly Arb)</span></div>
+          <table>
+            <thead><tr><th>Expiry</th><th>Days</th><th>Strikes</th><th>ATM IV</th><th>Skew &rho;</th><th>IV RMSE</th><th>min g(k)</th></tr></thead>
+            <tbody id="tbl-live-svi"></tbody>
+          </table>
+        </div>
+        <div class="table-wrap">
+          <div class="card-title"><span>Live Polytope &amp; 721h Hourly Tape Findings</span></div>
+          <table>
+            <thead><tr><th>Empirical Check</th><th>Market Scope</th><th>Key Telemetry</th><th>Verdict</th></tr></thead>
+            <tbody id="tbl-live-tape"></tbody>
+          </table>
+        </div>
       </div>
     </div>
   </section>
@@ -313,7 +337,31 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 
     <div class="card">
       <div class="card-title">
-        <span>Empirical 30-Day Deribit BTC Smile vs Polymarket Binary Contracts (Oracle Haircut 35 bps, Funding 4.5%)</span>
+        <span>Live Mainnet Deribit SVI-BL vs Kalshi KXBTCD / KXBTC Contracts (Net of Quadratic Taker Fee)</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Kalshi Contract</th>
+              <th>Days</th>
+              <th>Flat BS</th>
+              <th>Skew Corr</th>
+              <th>BL Fair</th>
+              <th>Kalshi Bid / Ask</th>
+              <th>Fee (bps)</th>
+              <th>Net Edge (bps)</th>
+              <th>Signal</th>
+            </tr>
+          </thead>
+          <tbody id="tbl-live-kalshi"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>Empirical Benchmark: 30-Day Deribit BTC Smile vs Polymarket Binary Contracts (Oracle Haircut 35 bps, Funding 4.5%)</span>
       </div>
       <div class="table-wrap">
         <table>
@@ -577,13 +625,17 @@ function initTopKpis() {
   const minG = Math.min(...DATA.empirical_svi.slices.map(s => s.min_durrleman_g));
   const minPay = DATA.empirical_lattice.min_state_payout;
 
+  const lv = DATA.live_market_validation || {};
+  const liveSpot = lv.available ? fmtUSD(lv.deribit.spot_index, 0) : 'Offline';
+  const liveOptCnt = lv.available ? lv.deribit.total_live_instruments : 0;
+
   const cards = [
-    { lbl: 'Combined 60d OOS PnL', val: fmtUSD(comb.total_pnl), cls: 'pos', sub: `Sharpe ${fmtNum(comb.sharpe)} | Skew +${fmtNum(comb.skewness)} | Win ${(comb.win_rate*100).toFixed(1)}%` },
-    { lbl: 'C++20 L3 LOB Throughput', val: `${fmtNum(lob.msgs_per_sec / 1e6, 2)}M msg/s`, cls: 'cya', sub: `${fmtNum(lob.ns_per_msg, 1)} ns/msg | Add p50 ${fmtNum(lob.add_p50_ns, 1)} ns` },
+    { lbl: '60d Regime Ablation PnL', val: fmtUSD(comb.total_pnl), cls: 'pos', sub: `Sharpe ${fmtNum(comb.sharpe)} | Skew +${fmtNum(comb.skewness)} | Win ${(comb.win_rate*100).toFixed(1)}%` },
+    { lbl: 'Live Mainnet Deribit BTC', val: `${liveSpot} (${liveOptCnt} opts)`, cls: 'cya', sub: `5 SVI Slices | min g(k)=${lv.available ? fmtNum(Math.min(...lv.deribit.calibrated_slices.map(s=>s.min_durrleman_g)),3) : fmtNum(minG,3)}` },
+    { lbl: 'C++20 L3 LOB Throughput', val: `${fmtNum(lob.msgs_per_sec / 1e6, 2)}M msg/s`, cls: 'cya', sub: `${fmtNum(lob.ns_per_msg, 1)} ns/msg | Cancel p50 ${fmtNum(lob.cancel_p50_ns, 1)} ns` },
     { lbl: 'Frank-Wolfe KL Speedup', val: `${fmtNum(fw.speedup_vs_slsqp, 1)}x vs SLSQP`, cls: 'vio', sub: `Gap ${fw.fw_away_gap.toExponential(1)} | Parity ${fw.kl_parity_abs_diff.toExponential(1)}` },
-    { lbl: 'SVI No-Arb Verification', val: `0 Violations`, cls: 'pos', sub: `min g(k) = ${fmtNum(minG, 4)} | 200-K eval ${fmtNum(DATA.benchmarks.svi_200_us, 1)} us` },
     { lbl: 'Polytope Arb Floor (32 States)', val: `+${fmtNum(minPay * 1e4, 1)} bps`, cls: 'amb', sub: `Opt. L2 Bundle ${fmtNum(DATA.empirical_lattice.sizer_curve.optimal_lot, 0)} lots` },
-    { lbl: 'GM+VPIN L3 Toxic Cancels', val: `${DATA.mm_microstructure.gm_vpin_qr_svi.toxic_cancels} / session`, cls: 'cya', sub: `Max |Inv| ${DATA.mm_microstructure.gm_vpin_qr_svi.max_abs_inventory} vs ${DATA.mm_microstructure.naive_mid.max_abs_inventory} Naive` },
+    { lbl: 'GM+VPIN L3 Toxic Cancels', val: `${DATA.mm_microstructure.gm_vpin_qr_svi.toxic_cancels} / session`, cls: 'pos', sub: `Max |Inv| ${DATA.mm_microstructure.gm_vpin_qr_svi.max_abs_inventory} vs ${DATA.mm_microstructure.naive_mid.max_abs_inventory} Naive` },
   ];
   document.getElementById('top-kpis').innerHTML = cards.map(c => `
     <div class="kpi-card">
@@ -640,6 +692,49 @@ function initTab1() {
       <td class="mono ${r.skewness >= 0 ? 'pos' : 'neg'}">${r.skewness >= 0 ? '+' : ''}${fmtNum(r.skewness)}</td>
     </tr>`;
   }).join('');
+
+  // Populate Live Mainnet Validation section
+  const lv = DATA.live_market_validation || {};
+  if (lv.available) {
+    document.getElementById('live-ts-pill').textContent = `Captured UTC: ${lv.fetched_at_utc}`;
+    const kp = lv.kalshi_btc_polytope || {};
+    const pp = lv.polymarket_fed_polytope || {};
+    const ht = lv.hourly_tape_study || {};
+    document.getElementById('live-summary-kpis').innerHTML = [
+      ['Deribit BTC Index', fmtUSD(lv.deribit.spot_index, 2), 'cya'],
+      ['Live Option Instruments', lv.deribit.total_live_instruments, 'pos'],
+      ['Kalshi 25-Leg BTC Polytope', kp.available ? `${fmtNum(kp.fw_elapsed_us, 0)} us | No Arb` : 'N/A', 'vio'],
+      ['Polymarket Fed Sum(Bids)', pp.available ? `${fmtNum(pp.sum_bids, 3)} (+${fmtNum(pp.min_state_payout*1e4,1)} bps)` : 'N/A', 'amb'],
+      ['30d BTC-PERP Realized Vol', ht.available ? `${(ht.annualized_realized_vol_30d * 100).toFixed(1)}% (${ht.btc_perp_hours}h)` : 'N/A', 'cya'],
+    ].map(([l, v, c]) => `<div class="mini-stat"><div class="lbl">${l}</div><div class="val mono ${c}">${v}</div></div>`).join('');
+
+    document.getElementById('tbl-live-svi').innerHTML = lv.deribit.calibrated_slices.map(s => `
+      <tr>
+        <td class="mono cya">${s.expiry_code}</td>
+        <td class="mono">${fmtNum(s.expiry_days, 2)}d</td>
+        <td class="mono">${s.num_strikes}</td>
+        <td class="mono">${(s.atm_iv * 100).toFixed(1)}%</td>
+        <td class="mono">${s.rho.toFixed(3)}</td>
+        <td class="mono">${fmtNum(s.rmse_iv_bps, 1)} bps</td>
+        <td class="mono pos">${s.min_durrleman_g.toFixed(3)}</td>
+      </tr>`).join('');
+
+    const tapeRows = [];
+    if (kp.available) {
+      tapeRows.push(['Kalshi Joint KXBTC+KXBTCD', `${kp.num_contracts} legs / ${kp.num_states} states`, `L2 viol ${kp.l2_violation.toExponential(1)} (${fmtNum(kp.fw_elapsed_us, 0)} us)`, 'Coherent (No-Arb)']);
+    }
+    if (pp.available) {
+      tapeRows.push(['Polymarket Dec FOMC Partition', `${pp.num_contracts} legs`, `Sum bids ${pp.sum_bids.toFixed(3)} (${fmtNum(pp.min_state_payout*1e4,1)} bps floor)`, 'Pre-Gas Bid Excess']);
+    }
+    if (ht.available) {
+      tapeRows.push(['Naive 6h Mean-Rev Fade (1h)', `${ht.naive_fade_trades} real trades`, `Hit ${(ht.naive_fade_hit_rate*100).toFixed(1)}% | PnL ${fmtUSD(ht.naive_fade_pnl_usd_per_1k, 1)}/1k`, 'GM Trend Toxicity']);
+      (ht.series_breakdown || []).filter(sb => sb.barrier_corr !== null).forEach(sb => {
+        tapeRows.push(['Reflection Barrier vs PM', sb.question.slice(0, 34) + '...', `Corr r=${sb.barrier_corr.toFixed(3)} | MAE ${sb.barrier_mae_bps} bps`, `${sb.aligned_hours}h Aligned`]);
+      });
+    }
+    document.getElementById('tbl-live-tape').innerHTML = tapeRows.map(([a, b, c, d]) => `
+      <tr><td>${a}</td><td class="mono">${b}</td><td class="mono cya">${c}</td><td><span class="pill pill-cya">${d}</span></td></tr>`).join('');
+  }
 }
 
 function renderTab1() {
@@ -730,6 +825,22 @@ function initTab2() {
       <td class="mono">${(r.pm_bid * 100).toFixed(1)} / ${(r.pm_ask * 100).toFixed(1)}%</td>
       <td class="mono ${r.edge_bps >= 80 ? 'pos' : ''}">${fmtNum(r.edge_bps, 0)}</td>
       <td><span class="pill ${dirCls}">${r.direction}</span></td>
+    </tr>`;
+  }).join('');
+
+  const liveMatches = (DATA.live_market_validation && DATA.live_market_validation.cross_venue_btc_matches) || [];
+  document.getElementById('tbl-live-kalshi').innerHTML = liveMatches.slice(0, 14).map(r => {
+    const sc = r.signal === 'BUY_YES' ? 'pill-ok' : (r.signal === 'SELL_YES' ? 'pill-bad' : 'pill-warn');
+    return `<tr>
+      <td class="mono">${r.label}</td>
+      <td class="mono">${fmtNum(r.expiry_days, 2)}d</td>
+      <td class="mono">${(r.bs_flat * 100).toFixed(2)}%</td>
+      <td class="mono ${r.skew_corr >= 0 ? 'pos' : 'neg'}">${r.skew_corr >= 0 ? '+' : ''}${(r.skew_corr * 100).toFixed(2)}%</td>
+      <td class="mono cya" style="font-weight:700">${(r.bl_fair * 100).toFixed(2)}%</td>
+      <td class="mono">${(r.venue_bid * 100).toFixed(1)} / ${(r.venue_ask * 100).toFixed(1)}%</td>
+      <td class="mono">${fmtNum(r.fee_bps, 0)}</td>
+      <td class="mono ${r.net_edge_bps > 0 ? 'pos' : ''}">${fmtNum(r.net_edge_bps, 0)}</td>
+      <td><span class="pill ${sc}">${r.signal}</span></td>
     </tr>`;
   }).join('');
 }

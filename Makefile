@@ -1,7 +1,7 @@
 PYTHON ?= python3
 BUILD_DIR := build
 
-.PHONY: all build test bench serve fetch-live clean
+.PHONY: all build test bench serve fetch-live record-live clean
 
 build:
 	cmake -S . -B $(BUILD_DIR) -DCMAKE_BUILD_TYPE=Release
@@ -20,7 +20,10 @@ serve:
 	$(PYTHON) -m http.server 8766 --directory docs
 
 fetch-live:
-	PYTHONPATH=src $(PYTHON) -m polysurface.data_connector --fetch-live
+	PYTHONPATH=src $(PYTHON) -m polysurface.live_market_study --fetch-only --analyze
+
+record-live:
+	PYTHONPATH=src $(PYTHON) -m polysurface.live_market_study --record --interval $${INTERVAL:-300}
 
 clean:
 	rm -rf $(BUILD_DIR)

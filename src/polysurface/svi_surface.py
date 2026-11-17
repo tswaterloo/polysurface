@@ -91,19 +91,19 @@ def calibrate_svi_surface(
         w_atm = float(w_obs[atm_idx])
         vega_w = np.exp(-1.5 * k_obs * k_obs)
 
-        # Reasonable initial guess
-        a0 = max(1e-4, 0.70 * w_atm)
-        b0 = max(0.02, min(0.50, 0.90 * w_atm / 0.22))
-        rho0 = -0.18
-        m0 = 0.01
-        sig0 = 0.22
+        # Reasonable initial guess scaled to slice total variance w_atm
+        a0 = max(1e-6, 0.55 * w_atm)
+        b0 = max(1e-4, min(0.45, 0.85 * w_atm / max(0.05, math.sqrt(T) if "math" in globals() else np.sqrt(T))))
+        rho0 = -0.15
+        m0 = 0.0
+        sig0 = max(0.03, min(0.30, 0.45 * np.sqrt(T) + 0.05))
         x0_list.extend([a0, b0, rho0, m0, sig0])
         bounds.extend([
             (-0.15, 1.50),   # a
-            (0.005, 1.80),   # b
+            (1e-4, 1.80),    # b (must allow small slopes for short-dated T < 7d slices)
             (-0.95, 0.95),   # rho
             (-0.50, 0.50),   # m
-            (0.03, 1.20),    # sigma
+            (0.015, 1.20),   # sigma
         ])
         prepared.append((T, F, df, strikes, ivs, k_obs, w_obs, vega_w))
 
@@ -116,13 +116,14 @@ def calibrate_svi_surface(
 
             # Fit total variance weighted by ATM proximity + IV residual
             w_fit, _, _ = _eval_raw_svi_np(p, k_obs)
-            iv_fit = np.sqrt(np.maximum(1e-8, w_fit) / T)
+            iv_fit = np.sqrt(np.maximum(1e-9, w_fit) / T)
             iv_err = iv_fit - ivs_obs
             loss += float(np.sum(vega_w * (iv_err * iv_err))) * 100.0
 
-            # Enforce Durrleman g(k) >= 1e-4, positive min variance, and Roger Lee wings
+            # Enforce Durrleman g(k) >= 1e-4, positive min variance (scaled to slice T), and Roger Lee wings
             w_chk, _, g_chk = _eval_raw_svi_np(p, k_opt_grid)
-            min_var_viol = np.maximum(0.0, 2e-4 - w_chk)
+            min_w_floor = min(2e-4, max(1e-6, 0.01 * T))
+            min_var_viol = np.maximum(0.0, min_w_floor - w_chk)
             g_viol = np.maximum(0.0, 5e-4 - g_chk)
             rl_viol = max(0.0, float(p[1]) * (1.0 + abs(float(p[2]))) - 1.92)
             loss += 5e4 * float(np.sum(min_var_viol * min_var_viol))
@@ -130,7 +131,7 @@ def calibrate_svi_surface(
             loss += 1e4 * (rl_viol * rl_viol)
 
             if w_prev is not None:
-                cal_viol = np.maximum(0.0, w_prev + 1e-4 - w_chk)
+                cal_viol = np.maximum(0.0, w_prev + 1e-6 - w_chk)
                 loss += 5e4 * float(np.sum(cal_viol * cal_viol))
             w_prev = w_chk
 

@@ -20,6 +20,7 @@ from polysurface.data_connector import (
     load_empirical_options_slices,
 )
 from polysurface.export_dashboard import export_html_cockpit
+from polysurface.live_market_study import analyze_real_live_bundle
 from polysurface.market_maker import run_mm_comparison_c_l3
 from polysurface.native import (
     fw_kl_bregman_native,
@@ -183,9 +184,10 @@ def run_all() -> dict[str, object]:
         }
 
     # 5. Strict Zero-Leakage 90-Day (60d OOS) Walk-Forward Backtest
-    print("[5/5] Executing 90-day (60d OOS) strictly causal walk-forward backtest...")
+    print("[5/5] Executing 90-day (60d OOS) strictly causal walk-forward ablation + live mainnet analysis...")
     day_states = generate_90d_market_world(n_days=90, seed=20261117)
     bt = run_walkforward_backtest(day_states, warmup_days=30, mm_events_per_day=800)
+    live_validation = analyze_real_live_bundle()
 
     cum_series = {}
     dd_series = {}
@@ -255,6 +257,7 @@ def run_all() -> dict[str, object]:
             },
         },
         "mm_microstructure": mm_serial,
+        "live_market_validation": live_validation,
         "walkforward_backtest": {
             "metrics": bt["metrics"],
             "daily_records": bt["daily_records"],
