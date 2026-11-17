@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "polysurface"
+version = "1.0.0"
+description = "C++20 Intrusive L3 LOB, Arbitrage-Free SVI & Breeden-Litzenberger Event Surface, Frank-Wolfe Marginal Polytope Arbitrage & Glosten-Milgrom Market Maker"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

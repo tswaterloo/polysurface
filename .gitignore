@@ -1,0 +1,11 @@
+build/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.DS_Store
+*.swp
+*.swo
+artifacts/*_live_*.json
+artifacts/*_live_*.csv
