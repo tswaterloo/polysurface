@@ -25,14 +25,47 @@ class TestLiveEmpiricalBundle(unittest.TestCase):
 
         # Live Deribit SVI slices must be strictly arbitrage-free (Durrleman g >= 0)
         slices = res["deribit"]["calibrated_slices"]
-        self.assertGreaterEqual(len(slices), 4)
+        self.assertGreaterEqual(len(slices), 5)
         for sl in slices:
             self.assertGreaterEqual(sl["min_durrleman_g"], 0.0)
             self.assertGreater(sl["atm_iv"], 0.10)
             self.assertLess(sl["b"] * (1.0 + abs(sl["rho"])), 2.0)
 
-        # Live Kalshi BTC matches & joint polytope
-        self.assertGreaterEqual(len(res["cross_venue_btc_matches"]), 10)
+        # Diurnal UTC hourly variance weights average to 1.0 and capture NYSE open surge > 2.0x
+        dc = res["diurnal_variance_clock"]
+        self.assertTrue(dc["available"])
+        self.assertEqual(len(dc["hourly_weights"]), 24)
+        self.assertAlmostEqual(sum(dc["hourly_weights"]) / 24.0, 1.0, places=3)
+        self.assertGreater(dc["peak_weight"], 2.0)
+
+        # Phantom Arb Autopsy & Executable Deribit Call Spread Bounds
+        matches = res["cross_venue_btc_matches"]
+        self.assertGreaterEqual(len(matches), 10)
+        for row in matches:
+            if row["exec_cs_bid"] is not None:
+                self.assertGreaterEqual(row["exec_cs_bid"], 0.0)
+                self.assertLessEqual(row["exec_cs_bid"], row["exec_cs_ask"])
+                self.assertLessEqual(row["exec_cs_ask"], 1.0)
+        self.assertEqual(res["phantom_arb_autopsy"]["locked_executable_arbs_count"], 0)
+
+        # Exotics SLV 7-barrier fit & LOOCV beats Flat ATM, plus 7x17 Stopping-Time Polytope
+        slv = res["polymarket_barrier_surface"]
+        self.assertTrue(slv["available"])
+        self.assertGreaterEqual(slv["lambda_slv"], 0.35)
+        self.assertLessEqual(slv["lambda_slv"], 0.85)
+        self.assertLess(slv["loocv_rmse_bps"], slv["flat_rmse_bps"])
+        stp = slv["stopping_time_polytope"]
+        self.assertTrue(stp["available"])
+        self.assertEqual(stp["num_contracts"], 7)
+        self.assertEqual(stp["num_valid_states"], 17)
+        self.assertLess(stp["l2_violation"], 1e-6)
+
+        # Kalshi 50-bracket minimum-tick overround decomposition
+        ko = res["kalshi_bracket_overround"]
+        self.assertTrue(ko["available"])
+        self.assertEqual(ko["total_brackets"], 50)
+        self.assertGreater(ko["sum_asks"], 1.30)
+        self.assertLess(ko["tail_retail_taker_ev_pct"], -50.0)
         k_poly = res["kalshi_btc_polytope"]
         self.assertTrue(k_poly["available"])
         self.assertGreaterEqual(k_poly["num_contracts"], 15)

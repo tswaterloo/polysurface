@@ -90,10 +90,14 @@ def calibrate_svi_surface(
         atm_idx = int(np.argmin(np.abs(k_obs)))
         w_atm = float(w_obs[atm_idx])
         vega_w = np.exp(-1.5 * k_obs * k_obs)
+        if "weights" in sl and sl["weights"] is not None:
+            liq_w = np.maximum(1e-3, np.asarray(sl["weights"], dtype=np.float64))
+            liq_w = liq_w / max(1e-9, float(np.mean(liq_w)))
+            vega_w = vega_w * liq_w
 
         # Reasonable initial guess scaled to slice total variance w_atm
         a0 = max(1e-6, 0.55 * w_atm)
-        b0 = max(1e-4, min(0.45, 0.85 * w_atm / max(0.05, math.sqrt(T) if "math" in globals() else np.sqrt(T))))
+        b0 = max(1e-4, min(0.45, 0.85 * w_atm / max(0.05, float(np.sqrt(T)))))
         rho0 = -0.15
         m0 = 0.0
         sig0 = max(0.03, min(0.30, 0.45 * np.sqrt(T) + 0.05))

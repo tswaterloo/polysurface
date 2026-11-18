@@ -110,18 +110,18 @@ def generate_90d_market_world(n_days: int = 90, seed: int = 20261117) -> list[Da
         bl_true = pm_eval["bl_survival_prob"]
         bs_flat = pm_eval["bs_flat_digital"]
 
-        # PM quotes exhibit realistic skew-lag (anchored partway toward naive flat BS + retail longshot bias)
-        lag_w = 0.45 if reg in ("CRASH", "CATALYST") else 0.32
+        # PM quotes exhibit realistic skew-lag (closer to efficient desk equilibrium + retail longshot bias)
+        lag_w = 0.36 if reg in ("CRASH", "CATALYST") else 0.24
         pm_mids = (1.0 - lag_w) * bl_true + lag_w * bs_flat
-        # Retail favorite-longshot bias inflates deep OTM binary lottery asks (+2.8%)
-        pm_mids[4] = min(0.96, pm_mids[4] + 0.028)
-        pm_mids[0] = np.clip(pm_mids[0] - (0.028 if reg == "CRASH" else 0.012), 0.02, 0.98)
-        pm_mids += rng.normal(0.0, 0.004, size=len(pm_k))
+        # Retail favorite-longshot bias inflates deep OTM binary lottery asks (+2.4%)
+        pm_mids[4] = min(0.96, pm_mids[4] + 0.024)
+        pm_mids[0] = np.clip(pm_mids[0] - (0.024 if reg == "CRASH" else 0.010), 0.02, 0.98)
+        pm_mids += rng.normal(0.0, 0.0045, size=len(pm_k))
         pm_mids = np.clip(pm_mids, 0.02, 0.98)
-        pm_bids = np.clip(pm_mids - 0.005, 0.01, 0.985)
-        pm_asks = np.clip(pm_mids + 0.005, 0.015, 0.99)
-        # PM settles 4h after Deribit 08:00 UTC expiry -> realistic 4h cross-venue settlement basis risk
-        pm_settle_spot = next_s * float(np.exp(rng.normal(0.0, 0.014)))
+        pm_bids = np.clip(pm_mids - 0.006, 0.01, 0.985)
+        pm_asks = np.clip(pm_mids + 0.006, 0.015, 0.99)
+        # PM settles 10-14h after Deribit 08:00 UTC expiry -> empirical clock-gap settlement basis risk
+        pm_settle_spot = next_s * float(np.exp(rng.normal(0.0, 0.022)))
         pm_outcomes = (pm_settle_spot > pm_k).astype(np.float64)
 
         # Build coherent 32-state distribution for combinatorial lattice

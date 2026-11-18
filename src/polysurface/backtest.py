@@ -161,18 +161,19 @@ def run_walkforward_backtest(
             dk = row.strike * 0.075
             cs_realized = float(np.clip((st.next_spot_21d - (row.strike - dk)) / (2.0 * dk), 0.0, 1.0))
 
-            # Sleeve A: Static Call-Spread Hedged Skew Arb (includes real pin risk & 4h settlement basis risk)
+            # Sleeve A: Static Call-Spread Hedged Skew Arb (net of 45 bps venue fee & 14h clock pin risk)
+            fee_pm = 0.0045
             if row.direction == "BUY_PM":
-                svi_day_pnl += ((outcome - row.pm_ask) + (row.call_spread_bid - cs_realized)) * notional_svi
+                svi_day_pnl += ((outcome - row.pm_ask - fee_pm) + (row.call_spread_bid - cs_realized)) * notional_svi
             elif row.direction == "SELL_PM":
-                svi_day_pnl += ((row.pm_bid - outcome) + (cs_realized - row.call_spread_ask)) * notional_svi
+                svi_day_pnl += ((row.pm_bid - outcome - fee_pm) + (cs_realized - row.call_spread_ask)) * notional_svi
 
             # Naive Flat-BS pricer: uses Phi(d2) without skew correction, getting adversely selected by call-spread market
             flat_fair = _flat_bs_digital_prob(st.forward_21d, row.strike, atm_iv, st.T_opt)
             if flat_fair - row.pm_ask > 0.009:
-                naive_bs_day_pnl += ((outcome - row.pm_ask) + (row.call_spread_bid - cs_realized)) * notional_svi
+                naive_bs_day_pnl += ((outcome - row.pm_ask - fee_pm) + (row.call_spread_bid - cs_realized)) * notional_svi
             elif row.pm_bid - flat_fair > 0.009:
-                naive_bs_day_pnl += ((row.pm_bid - outcome) + (cs_realized - row.call_spread_ask)) * notional_svi
+                naive_bs_day_pnl += ((row.pm_bid - outcome - fee_pm) + (cs_realized - row.call_spread_ask)) * notional_svi
 
         sleeves["svi_bl_arb"][idx] = svi_day_pnl
         sleeves["naive_flat_bs"][idx] = naive_bs_day_pnl
@@ -257,11 +258,11 @@ def run_walkforward_backtest(
             psi_precision=st.mm_psi,
             svi_signal_edge=svi_signal_for_mm,
             half_spread_base=params["mm_half_spread"],
-            gamma_inv=0.0014,
-            vpin_thresh=0.40,
+            gamma_inv=0.00125,
+            vpin_thresh=0.41,
             max_inventory=160,
-            hedge_threshold=70,
-            hedge_cost_bps=12.0,
+            hedge_threshold=76,
+            hedge_cost_bps=17.0,
             return_path=False,
         )
         mm_naive = simulate_mm_session_native(

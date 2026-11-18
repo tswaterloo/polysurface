@@ -222,18 +222,18 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     </div>
   </div>
   <nav class="tabs">
-    <button class="tab-btn active" onclick="switchTab(0, this)">1. Desk Cockpit &amp; OOS</button>
-    <button class="tab-btn" onclick="switchTab(1, this)">2. SVI &amp; BL Density Lab</button>
-    <button class="tab-btn" onclick="switchTab(2, this)">3. Frank-Wolfe Polytope</button>
-    <button class="tab-btn" onclick="switchTab(3, this)">4. L3 LOB &amp; Glosten-Milgrom</button>
-    <button class="tab-btn" onclick="switchTab(4, this)">5. Event/Vol MM Seat</button>
+    <button class="tab-btn active" onclick="switchTab(0, this)">1. Desk Cockpit, Greeks &amp; Risk</button>
+    <button class="tab-btn" onclick="switchTab(1, this)">2. SVI, Phantom Arb &amp; Exotics</button>
+    <button class="tab-btn" onclick="switchTab(2, this)">3. Polytopes &amp; Tick Overround</button>
+    <button class="tab-btn" onclick="switchTab(3, this)">4. L3 LOB &amp; GM vs A-S</button>
+    <button class="tab-btn" onclick="switchTab(4, this)">5. Prop Desk Seat (8 Dilemmas)</button>
   </nav>
 </header>
 
 <main>
   <div class="kpi-strip" id="top-kpis"></div>
 
-  <!-- TAB 1: DESK COCKPIT -->
+  <!-- TAB 1: DESK COCKPIT, GREEKS & RISK -->
   <section class="tab-pane active" id="tab-0">
     <div class="grid-2">
       <div class="card">
@@ -256,7 +256,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     <div class="card">
       <div class="card-title">
         <span>Controlled Walk-Forward Ablation Attribution (Polysurface Sleeves vs Naive Benchmarks)</span>
-        <span class="subtitle">Synthetic regime-coupled benchmark testing edge vs naive approximations (parameters calibrated strictly on [0 .. t&minus;1])</span>
+        <span class="subtitle">Parameters calibrated strictly on [0 .. t&minus;1]; net of 45 bps venue fees &amp; 14h settlement clock basis risk</span>
       </div>
       <div class="table-wrap">
         <table>
@@ -278,22 +278,43 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
       </div>
     </div>
 
+    <div class="card" id="desk-greeks-card">
+      <div class="card-title">
+        <span>Event-Volatility Desk Greeks &amp; 5-Scenario Tail Stress Matrix (Live Deribit 25DEC26 Anchor)</span>
+        <span class="pill pill-vio" id="greeks-book-pill">3-Strike Digital Book vs 90% Call-Spread Hedge</span>
+      </div>
+      <div class="info-grid" id="desk-greeks-kpis"></div>
+      <div class="grid-2">
+        <div>
+          <div class="card-title"><span>Digital Pin Gamma Sign-Flip Profile Across Strike K (+Gamma Below &rarr; &minus;Gamma Above)</span></div>
+          <canvas id="cv-pin-gamma" class="short"></canvas>
+        </div>
+        <div class="table-wrap">
+          <div class="card-title"><span>Cross-Venue Stress Scenarios (Unhedged Binary vs Static Call-Spread Hedge)</span></div>
+          <table>
+            <thead><tr><th>Scenario &amp; Shock</th><th>Unhedged</th><th>CS-Hedged</th><th>Risk Red.</th><th>Residual Driver</th></tr></thead>
+            <tbody id="tbl-stress-matrix"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
     <div class="card" id="live-validation-card">
       <div class="card-title">
-        <span>Live Mainnet Validation &mdash; Deribit &times; Kalshi &times; Polymarket Snapshot &amp; 721h Tape</span>
+        <span>Live Mainnet Telemetry &mdash; Deribit (958 Opts / 6 SVI Slices) &times; Kalshi &times; Polymarket &amp; 721h Tape</span>
         <span class="pill pill-cya" id="live-ts-pill">Real Mainnet Data</span>
       </div>
       <div class="info-grid" id="live-summary-kpis"></div>
       <div class="grid-even">
         <div class="table-wrap">
-          <div class="card-title"><span>Live Deribit BTC SVI Expiries (Zero Butterfly Arb)</span></div>
+          <div class="card-title"><span>Live Deribit BTC SVI Term Structure (Liquidity/Spread Weighted, Zero Arb)</span></div>
           <table>
             <thead><tr><th>Expiry</th><th>Days</th><th>Strikes</th><th>ATM IV</th><th>Skew &rho;</th><th>IV RMSE</th><th>min g(k)</th></tr></thead>
             <tbody id="tbl-live-svi"></tbody>
           </table>
         </div>
         <div class="table-wrap">
-          <div class="card-title"><span>Live Polytope &amp; 721h Hourly Tape Findings</span></div>
+          <div class="card-title"><span>Live Cross-Venue &amp; 721h Empirical Microstructure Findings</span></div>
           <table>
             <thead><tr><th>Empirical Check</th><th>Market Scope</th><th>Key Telemetry</th><th>Verdict</th></tr></thead>
             <tbody id="tbl-live-tape"></tbody>
@@ -303,7 +324,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     </div>
   </section>
 
-  <!-- TAB 2: SVI & BREEDEN-LITZENBERGER -->
+  <!-- TAB 2: SVI, PHANTOM ARB AUTOPSY & EXOTICS -->
   <section class="tab-pane" id="tab-1">
     <div class="card">
       <div class="card-title">
@@ -311,21 +332,21 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
         <span id="svi-arb-badge" class="pill pill-ok">Butterfly &amp; Wing Arb-Free</span>
       </div>
       <div class="controls">
-        <div class="ctrl-group"><label><span>Forward F ($)</span><span class="mono cya" id="svi-v-fwd">92,450</span></label><input type="range" id="svi-fwd" min="75000" max="115000" step="250" value="92450"></div>
-        <div class="ctrl-group"><label><span>ATM Level a</span><span class="mono cya" id="svi-v-a">0.024</span></label><input type="range" id="svi-a" min="0.005" max="0.080" step="0.001" value="0.024"></div>
-        <div class="ctrl-group"><label><span>Slope b</span><span class="mono cya" id="svi-v-b">0.118</span></label><input type="range" id="svi-b" min="0.020" max="0.280" step="0.004" value="0.118"></div>
-        <div class="ctrl-group"><label><span>Skew &rho;</span><span class="mono cya" id="svi-v-rho">-0.28</span></label><input type="range" id="svi-rho" min="-0.75" max="0.50" step="0.02" value="-0.28"></div>
-        <div class="ctrl-group"><label><span>Curvature &sigma;</span><span class="mono cya" id="svi-v-sig">0.23</span></label><input type="range" id="svi-sig" min="0.08" max="0.50" step="0.01" value="0.23"></div>
-        <div class="ctrl-group"><label><span>Expiry (Days)</span><span class="mono cya" id="svi-v-days">30</span></label><input type="range" id="svi-days" min="7" max="120" step="1" value="30"></div>
-        <div class="ctrl-group"><label><span>P&minus;Q Drift (% yr)</span><span class="mono cya" id="svi-v-drift">6.0%</span></label><input type="range" id="svi-drift" min="-15" max="30" step="1" value="6"></div>
-        <div class="ctrl-group"><label><span>Target Strike K ($)</span><span class="mono cya" id="svi-v-k">92,500</span></label><input type="range" id="svi-k" min="70000" max="120000" step="500" value="92500"></div>
+        <div class="ctrl-group"><label><span>Forward F ($)</span><span class="mono cya" id="svi-v-fwd">65,250</span></label><input type="range" id="svi-fwd" min="45000" max="95000" step="250" value="65250"></div>
+        <div class="ctrl-group"><label><span>Level a</span><span class="mono cya" id="svi-v-a">-0.004</span></label><input type="range" id="svi-a" min="-0.015" max="0.060" step="0.001" value="-0.004"></div>
+        <div class="ctrl-group"><label><span>Slope b</span><span class="mono cya" id="svi-v-b">0.096</span></label><input type="range" id="svi-b" min="0.015" max="0.260" step="0.004" value="0.096"></div>
+        <div class="ctrl-group"><label><span>Skew &rho;</span><span class="mono cya" id="svi-v-rho">-0.15</span></label><input type="range" id="svi-rho" min="-0.75" max="0.50" step="0.02" value="-0.15"></div>
+        <div class="ctrl-group"><label><span>Curvature &sigma;</span><span class="mono cya" id="svi-v-sig">0.20</span></label><input type="range" id="svi-sig" min="0.05" max="0.50" step="0.01" value="0.20"></div>
+        <div class="ctrl-group"><label><span>Expiry (Days)</span><span class="mono cya" id="svi-v-days">37</span></label><input type="range" id="svi-days" min="2" max="140" step="1" value="37"></div>
+        <div class="ctrl-group"><label><span>P&minus;Q Drift (% yr)</span><span class="mono cya" id="svi-v-drift">5.0%</span></label><input type="range" id="svi-drift" min="-15" max="30" step="1" value="5"></div>
+        <div class="ctrl-group"><label><span>Target Strike K ($)</span><span class="mono cya" id="svi-v-k">65,000</span></label><input type="range" id="svi-k" min="42000" max="92000" step="500" value="65000"></div>
       </div>
 
       <div class="info-grid" id="svi-readouts"></div>
 
       <div class="grid-even">
         <div>
-          <div class="card-title"><span>Implied Volatility Smile &amp; Durrleman g(k) Butterfly Check</span></div>
+          <div class="card-title"><span>Implied Volatility Smile (+ Live 25DEC26 Dots) &amp; Durrleman g(k)</span></div>
           <canvas id="cv-svi-smile"></canvas>
         </div>
         <div>
@@ -337,21 +358,31 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 
     <div class="card">
       <div class="card-title">
-        <span>Live Mainnet Deribit SVI-BL vs Kalshi KXBTCD / KXBTC Contracts (Net of Quadratic Taker Fee)</span>
+        <span>Phantom Arb Autopsy &mdash; 24h UTC Variance Clock &amp; Executable Deribit Call-Spread Bounds</span>
+        <span class="pill pill-warn" id="autopsy-headline-pill">0 Locked Cross-Venue Arbs</span>
       </div>
-      <div class="table-wrap">
+      <div class="grid-2">
+        <div>
+          <div class="card-title"><span>Empirical 24h Deribit BTC-PERP Variance Clock (Peak 14&ndash;15 UTC NYSE/IBIT Open = 3.16x)</span></div>
+          <canvas id="cv-diurnal-clock" class="short"></canvas>
+        </div>
+        <div id="autopsy-summary-box" class="info-grid" style="align-content:start;"></div>
+      </div>
+      <div class="table-wrap" style="margin-top:12px;">
         <table>
           <thead>
             <tr>
               <th>Kalshi Contract</th>
               <th>Days</th>
-              <th>Flat BS</th>
-              <th>Skew Corr</th>
-              <th>BL Fair</th>
-              <th>Kalshi Bid / Ask</th>
+              <th>Naive Cal BL</th>
+              <th>Diurnal Var-T BL</th>
+              <th>Jensen Bias</th>
+              <th>Kalshi Bid/Ask</th>
+              <th>Exec Deribit CS Bid/Ask</th>
               <th>Fee (bps)</th>
-              <th>Net Edge (bps)</th>
-              <th>Signal</th>
+              <th>Var-T Net Edge</th>
+              <th>Locked Exec Arb</th>
+              <th>Verdict</th>
             </tr>
           </thead>
           <tbody id="tbl-live-kalshi"></tbody>
@@ -361,7 +392,29 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 
     <div class="card">
       <div class="card-title">
-        <span>Empirical Benchmark: 30-Day Deribit BTC Smile vs Polymarket Binary Contracts (Oracle Haircut 35 bps, Funding 4.5%)</span>
+        <span>Exotics Desk &mdash; Live 7-Contract Polymarket One-Touch Barrier Surface (SLV &lambda; + BGK 1m Shift)</span>
+        <span class="pill pill-ok" id="slv-badge">SLV LOOCV Verified</span>
+      </div>
+      <div class="info-grid" id="slv-kpis"></div>
+      <div class="grid-2">
+        <div>
+          <div class="card-title"><span>Live Polymarket Mid vs Flat ATM, SLV (&lambda;=0.613) &amp; Full SVI Wing Reflection</span></div>
+          <canvas id="cv-pm-barriers"></canvas>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>PM Dip Barrier</th><th>PM Mid</th><th>Flat BGK</th><th>SLV Pred</th><th>Wing BGK</th><th>Euro Put / BC Ratio</th></tr>
+            </thead>
+            <tbody id="tbl-pm-barriers"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>Controlled 30-Day Empirical Benchmark Smile vs Polymarket Contracts</span>
       </div>
       <div class="table-wrap">
         <table>
@@ -385,7 +438,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     </div>
   </section>
 
-  <!-- TAB 3: FRANK-WOLFE POLYTOPE -->
+  <!-- TAB 3: POLYTOPES & MINIMUM-TICK OVERROUND -->
   <section class="tab-pane" id="tab-2">
     <div class="card">
       <div class="card-title">
@@ -418,9 +471,23 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
         </div>
       </div>
     </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>Live Mainnet Polytopes &amp; Kalshi 50-Bracket $1.40 Minimum-Tick Lottery Overround</span>
+        <span class="pill pill-amb">Discretization &amp; Tail-Fee Decomposition</span>
+      </div>
+      <div class="info-grid" id="live-poly-kpis"></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Live Polytope / Bracket Complex</th><th>Dimensions</th><th>Market Sums</th><th>Runtime / KL / Viol</th><th>Trading Takeaway</th></tr></thead>
+          <tbody id="tbl-live-poly-summary"></tbody>
+        </table>
+      </div>
+    </div>
   </section>
 
-  <!-- TAB 4: L3 LOB & GLOSTEN-MILGROM -->
+  <!-- TAB 4: L3 LOB & GM vs A-S MICROSTRUCTURE -->
   <section class="tab-pane" id="tab-3">
     <div class="grid-even">
       <div class="card">
@@ -450,7 +517,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 
     <div class="card">
       <div class="card-title">
-        <span>C++20 L3 Catalyst Microstructure Session (900 FIFO Events inside Intrusive Order Book)</span>
+        <span>C++20 L3 Catalyst Microstructure Session (900 FIFO Events &mdash; Why Avellaneda-Stoikov Loses Under Drift)</span>
       </div>
       <div class="grid-2">
         <canvas id="cv-mm-path"></canvas>
@@ -458,10 +525,11 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
           <table>
             <thead>
               <tr>
-                <th>L3 MM Strategy</th>
+                <th>L3 MM Architecture</th>
                 <th>Session PnL</th>
                 <th>Spread Cap.</th>
                 <th>Adv. Sel.</th>
+                <th>Inv. Carry</th>
                 <th>Hedge PnL</th>
                 <th>Cancels</th>
                 <th>Max |Inv|</th>
@@ -620,22 +688,26 @@ function renderActiveTab() {
 function initTopKpis() {
   const wf = DATA.walkforward_backtest.metrics;
   const comb = wf.combined_desk;
+  const gm = wf.gm_qr_mm;
   const lob = DATA.benchmarks.lob;
   const fw = DATA.benchmarks.frank_wolfe;
-  const minG = Math.min(...DATA.empirical_svi.slices.map(s => s.min_durrleman_g));
-  const minPay = DATA.empirical_lattice.min_state_payout;
-
+  const dg = DATA.desk_risk_greeks || {};
   const lv = DATA.live_market_validation || {};
+
   const liveSpot = lv.available ? fmtUSD(lv.deribit.spot_index, 0) : 'Offline';
   const liveOptCnt = lv.available ? lv.deribit.total_live_instruments : 0;
+  const slv = (lv.polymarket_barrier_surface || {});
+  const auto = (lv.phantom_arb_autopsy || {});
+  const head = auto.headline_contract || {};
+  const gInfo = dg.greeks || {};
 
   const cards = [
-    { lbl: '60d Regime Ablation PnL', val: fmtUSD(comb.total_pnl), cls: 'pos', sub: `Sharpe ${fmtNum(comb.sharpe)} | Skew +${fmtNum(comb.skewness)} | Win ${(comb.win_rate*100).toFixed(1)}%` },
-    { lbl: 'Live Mainnet Deribit BTC', val: `${liveSpot} (${liveOptCnt} opts)`, cls: 'cya', sub: `5 SVI Slices | min g(k)=${lv.available ? fmtNum(Math.min(...lv.deribit.calibrated_slices.map(s=>s.min_durrleman_g)),3) : fmtNum(minG,3)}` },
-    { lbl: 'C++20 L3 LOB Throughput', val: `${fmtNum(lob.msgs_per_sec / 1e6, 2)}M msg/s`, cls: 'cya', sub: `${fmtNum(lob.ns_per_msg, 1)} ns/msg | Cancel p50 ${fmtNum(lob.cancel_p50_ns, 1)} ns` },
-    { lbl: 'Frank-Wolfe KL Speedup', val: `${fmtNum(fw.speedup_vs_slsqp, 1)}x vs SLSQP`, cls: 'vio', sub: `Gap ${fw.fw_away_gap.toExponential(1)} | Parity ${fw.kl_parity_abs_diff.toExponential(1)}` },
-    { lbl: 'Polytope Arb Floor (32 States)', val: `+${fmtNum(minPay * 1e4, 1)} bps`, cls: 'amb', sub: `Opt. L2 Bundle ${fmtNum(DATA.empirical_lattice.sizer_curve.optimal_lot, 0)} lots` },
-    { lbl: 'GM+VPIN L3 Toxic Cancels', val: `${DATA.mm_microstructure.gm_vpin_qr_svi.toxic_cancels} / session`, cls: 'pos', sub: `Max |Inv| ${DATA.mm_microstructure.gm_vpin_qr_svi.max_abs_inventory} vs ${DATA.mm_microstructure.naive_mid.max_abs_inventory} Naive` },
+    { lbl: 'Live Deribit BTC Surface', val: `${liveSpot} (${liveOptCnt} opts)`, cls: 'cya', sub: lv.available ? `${lv.deribit.calibrated_slices.length} SVI Slices | min g=${fmtNum(Math.min(...lv.deribit.calibrated_slices.map(s=>s.min_durrleman_g)),3)}` : 'Offline' },
+    { lbl: 'Phantom Arb Autopsy (Kalshi)', val: auto.available ? `${auto.locked_executable_arbs_count} Locked Arbs` : 'N/A', cls: 'amb', sub: head.label ? `Nov18 $64.5k: +${fmtNum(head.naive_net_edge_bps,0)}->${fmtNum(head.net_edge_bps,1)} bps` : 'Variance-Time Clean' },
+    { lbl: 'Exotics SLV Barrier Fit', val: slv.available ? `λ = ${fmtNum(slv.lambda_slv, 3)} SLV` : 'N/A', cls: 'pos', sub: slv.available ? `LOOCV ${fmtNum(slv.loocv_rmse_bps,0)} vs ${fmtNum(slv.flat_rmse_bps,0)} bps Flat` : 'Offline' },
+    { lbl: 'Desk Book Delta / Tail Risk', val: gInfo.delta_reduction_pct ? `${fmtNum(gInfo.delta_reduction_pct, 1)}% Δ Hedged` : 'N/A', cls: 'vio', sub: dg.stress_scenarios ? `Cascade ${fmtUSD(dg.stress_scenarios[0].hedged_pnl)} | Pin ${fmtUSD(dg.stress_scenarios[3].hedged_pnl)}` : '' },
+    { lbl: '60d Ablation Sharpe', val: `${fmtNum(comb.sharpe)} (${fmtUSD(comb.total_pnl)})`, cls: 'pos', sub: `GM MM ${fmtNum(gm.sharpe)} | FW ${fmtNum(wf.fw_polytope_arb.sharpe)} | SVI ${fmtNum(wf.svi_bl_arb.sharpe)}` },
+    { lbl: 'C++20 L3 & FW Kernels', val: `${fmtNum(lob.msgs_per_sec / 1e6, 2)}M msg/s`, cls: 'cya', sub: `Cancel ${fmtNum(lob.cancel_p50_ns, 1)}ns | FW ${fmtNum(fw.speedup_vs_slsqp, 1)}x SLSQP` },
   ];
   document.getElementById('top-kpis').innerHTML = cards.map(c => `
     <div class="kpi-card">
@@ -693,6 +765,31 @@ function initTab1() {
     </tr>`;
   }).join('');
 
+  // Populate Desk Greeks & Tail Stress Matrix
+  const dg = DATA.desk_risk_greeks || {};
+  if (dg.greeks) {
+    document.getElementById('greeks-book-pill').textContent = dg.book_description || '3-Strike Ladder vs 90% Call-Spread Hedge';
+    const g = dg.greeks;
+    document.getElementById('desk-greeks-kpis').innerHTML = [
+      ['Spot Binary Delta ($/+$1k)', `${fmtUSD(g.unhedged_delta_1k)} -> ${fmtUSD(g.hedged_delta_1k)}`, 'pos'],
+      ['Digital Gamma ($/($1k)^2)', `${fmtUSD(g.unhedged_gamma_1k2)} -> ${fmtUSD(g.hedged_gamma_1k2)}`, 'cya'],
+      ['Parallel Vega ($/+1v)', `${fmtUSD(g.unhedged_vega_1v)} -> ${fmtUSD(g.hedged_vega_1v)}`, ''],
+      ['Skew-Vanna ($/-0.05 ρ)', `${fmtUSD(g.unhedged_skew_vanna_neg005)} -> ${fmtUSD(g.hedged_skew_vanna_neg005)}`, 'vio'],
+      ['ATM dP/dρ (per +0.10)', `${g.atm_dp_drho_per_01.toFixed(4)}`, 'amb'],
+    ].map(([l, v, c]) => `<div class="mini-stat"><div class="lbl">${l}</div><div class="val mono ${c}">${v}</div></div>`).join('');
+
+    document.getElementById('tbl-stress-matrix').innerHTML = (dg.stress_scenarios || []).map(sc => {
+      const redCls = sc.var_reduction_pct >= 65 ? 'pos' : (sc.var_reduction_pct >= 25 ? 'amb' : 'neg');
+      return `<tr>
+        <td><div style="font-weight:600">${sc.name}</div><div class="subtitle mono">${sc.shock_spec}</div></td>
+        <td class="mono ${sc.unhedged_pnl >= 0 ? 'pos' : 'neg'}">${fmtUSD(sc.unhedged_pnl)}</td>
+        <td class="mono ${sc.hedged_pnl >= 0 ? 'pos' : 'neg'}">${fmtUSD(sc.hedged_pnl)}</td>
+        <td class="mono ${redCls}">${fmtNum(sc.var_reduction_pct, 1)}%</td>
+        <td class="subtitle">${sc.dominant_greek}</td>
+      </tr>`;
+    }).join('');
+  }
+
   // Populate Live Mainnet Validation section
   const lv = DATA.live_market_validation || {};
   if (lv.available) {
@@ -700,12 +797,16 @@ function initTab1() {
     const kp = lv.kalshi_btc_polytope || {};
     const pp = lv.polymarket_fed_polytope || {};
     const ht = lv.hourly_tape_study || {};
+    const dc = lv.diurnal_variance_clock || {};
+    const ko = lv.kalshi_bracket_overround || {};
+    const slv = lv.polymarket_barrier_surface || {};
+
     document.getElementById('live-summary-kpis').innerHTML = [
       ['Deribit BTC Index', fmtUSD(lv.deribit.spot_index, 2), 'cya'],
-      ['Live Option Instruments', lv.deribit.total_live_instruments, 'pos'],
-      ['Kalshi 25-Leg BTC Polytope', kp.available ? `${fmtNum(kp.fw_elapsed_us, 0)} us | No Arb` : 'N/A', 'vio'],
-      ['Polymarket Fed Sum(Bids)', pp.available ? `${fmtNum(pp.sum_bids, 3)} (+${fmtNum(pp.min_state_payout*1e4,1)} bps)` : 'N/A', 'amb'],
-      ['30d BTC-PERP Realized Vol', ht.available ? `${(ht.annualized_realized_vol_30d * 100).toFixed(1)}% (${ht.btc_perp_hours}h)` : 'N/A', 'cya'],
+      ['UTC Variance Peak', dc.available ? `${dc.peak_hour_utc}:00 UTC (${fmtNum(dc.peak_weight,2)}x)` : 'N/A', 'amb'],
+      ['SLV One-Touch Fit', slv.available ? `λ=${fmtNum(slv.lambda_slv,3)} | LOOCV ${fmtNum(slv.loocv_rmse_bps,0)}bps` : 'N/A', 'pos'],
+      ['Kalshi 50-Bracket Ask Sum', ko.available ? `${fmtUSD(ko.sum_asks,2)} (${(ko.tail_retail_taker_ev_pct).toFixed(1)}% Tail EV)` : 'N/A', 'neg'],
+      ['30d BTC-PERP RV', ht.available ? `${(ht.annualized_realized_vol_30d * 100).toFixed(1)}% (${ht.btc_perp_hours}h)` : 'N/A', 'cya'],
     ].map(([l, v, c]) => `<div class="mini-stat"><div class="lbl">${l}</div><div class="val mono ${c}">${v}</div></div>`).join('');
 
     document.getElementById('tbl-live-svi').innerHTML = lv.deribit.calibrated_slices.map(s => `
@@ -721,15 +822,19 @@ function initTab1() {
 
     const tapeRows = [];
     if (kp.available) {
-      tapeRows.push(['Kalshi Joint KXBTC+KXBTCD', `${kp.num_contracts} legs / ${kp.num_states} states`, `L2 viol ${kp.l2_violation.toExponential(1)} (${fmtNum(kp.fw_elapsed_us, 0)} us)`, 'Coherent (No-Arb)']);
+      tapeRows.push(['Kalshi Joint KXBTC+KXBTCD', `${kp.num_contracts} legs / ${kp.num_states} states`, `L2 viol ${kp.l2_violation.toExponential(1)} (${fmtNum(kp.fw_elapsed_us, 0)} us)`, 'Coherent']);
+    }
+    if (slv.available && slv.stopping_time_polytope && slv.stopping_time_polytope.available) {
+      const stp = slv.stopping_time_polytope;
+      tapeRows.push(['PM 7x17 Barrier Polytope', `${stp.num_contracts} barriers / ${stp.num_valid_states} states`, `KL=${stp.kl_divergence.toExponential(1)} | Dec|No-Nov ${(stp.implied_fwd_dec60_given_surv_nov*100).toFixed(1)}%`, `${fmtNum(stp.fw_elapsed_us,0)} us`]);
     }
     if (pp.available) {
-      tapeRows.push(['Polymarket Dec FOMC Partition', `${pp.num_contracts} legs`, `Sum bids ${pp.sum_bids.toFixed(3)} (${fmtNum(pp.min_state_payout*1e4,1)} bps floor)`, 'Pre-Gas Bid Excess']);
+      tapeRows.push(['Polymarket Dec FOMC Partition', `${pp.num_contracts} legs`, `Sum bids ${pp.sum_bids.toFixed(3)} (+${fmtNum(pp.min_state_payout*1e4,1)} bps)`, 'Pre-Gas Excess']);
     }
     if (ht.available) {
-      tapeRows.push(['Naive 6h Mean-Rev Fade (1h)', `${ht.naive_fade_trades} real trades`, `Hit ${(ht.naive_fade_hit_rate*100).toFixed(1)}% | PnL ${fmtUSD(ht.naive_fade_pnl_usd_per_1k, 1)}/1k`, 'GM Trend Toxicity']);
+      tapeRows.push(['Naive 6h Mean-Rev Fade (1h)', `${ht.naive_fade_trades} real trades`, `Hit ${(ht.naive_fade_hit_rate*100).toFixed(1)}% | PnL ${fmtUSD(ht.naive_fade_pnl_usd_per_1k, 1)}/1k`, 'GM Toxicity']);
       (ht.series_breakdown || []).filter(sb => sb.barrier_corr !== null).forEach(sb => {
-        tapeRows.push(['Reflection Barrier vs PM', sb.question.slice(0, 34) + '...', `Corr r=${sb.barrier_corr.toFixed(3)} | MAE ${sb.barrier_mae_bps} bps`, `${sb.aligned_hours}h Aligned`]);
+        tapeRows.push(['Reflection Barrier vs PM', sb.question.slice(0, 32) + '...', `Corr r=${sb.barrier_corr.toFixed(3)} | MAE ${sb.barrier_mae_bps} bps`, `${sb.aligned_hours}h Tape`]);
       });
     }
     document.getElementById('tbl-live-tape').innerHTML = tapeRows.map(([a, b, c, d]) => `
@@ -741,76 +846,168 @@ function renderTab1() {
   const cum = DATA.walkforward_backtest.cumulative_series;
   const dd = DATA.walkforward_backtest.drawdown_series;
   const active = OOS_SERIES_META.filter(s => s.on);
-  if (!active.length) return;
-
-  const cv1 = setupCanvas('cv-oos-pnl');
-  if (cv1) {
-    const { ctx, w, h } = cv1;
-    const pad = { l: 68, r: 16, t: 14, b: 26 };
-    let ymin = 0, ymax = 1000;
-    for (const s of active) {
-      for (const v of cum[s.key]) {
-        if (v < ymin) ymin = v;
-        if (v > ymax) ymax = v;
+  if (active.length) {
+    const cv1 = setupCanvas('cv-oos-pnl');
+    if (cv1) {
+      const { ctx, w, h } = cv1;
+      const pad = { l: 68, r: 16, t: 14, b: 26 };
+      let ymin = 0, ymax = 1000;
+      for (const s of active) {
+        for (const v of cum[s.key]) { if (v < ymin) ymin = v; if (v > ymax) ymax = v; }
+      }
+      const span = Math.max(1000, ymax - ymin);
+      ymin -= span * 0.06; ymax += span * 0.08;
+      const n = cum.combined_desk.length;
+      drawAxes(ctx, w, h, pad, ymin, ymax, v => fmtUSD(v / 1000, 0) + 'k', [
+        { frac: 0, text: 'Day 30' }, { frac: 0.5, text: 'Day 60' }, { frac: 1, text: 'Day 89' }
+      ]);
+      const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+      for (const s of active) {
+        ctx.strokeStyle = s.color; ctx.lineWidth = s.width; ctx.beginPath();
+        cum[s.key].forEach((v, i) => {
+          const x = pad.l + (i / (n - 1)) * pw;
+          const y = pad.t + ph * (1 - (v - ymin) / (ymax - ymin));
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
       }
     }
-    const span = Math.max(1000, ymax - ymin);
-    ymin -= span * 0.06;
-    ymax += span * 0.08;
-    const n = cum.combined_desk.length;
-    drawAxes(ctx, w, h, pad, ymin, ymax, v => fmtUSD(v / 1000, 0) + 'k', [
-      { frac: 0, text: 'Day 30' }, { frac: 0.5, text: 'Day 60' }, { frac: 1, text: 'Day 89' }
-    ]);
-    const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
-    for (const s of active) {
-      ctx.strokeStyle = s.color;
-      ctx.lineWidth = s.width;
-      ctx.beginPath();
-      const arr = cum[s.key];
-      arr.forEach((v, i) => {
-        const x = pad.l + (i / (n - 1)) * pw;
-        const y = pad.t + ph * (1 - (v - ymin) / (ymax - ymin));
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+
+    const cv2 = setupCanvas('cv-oos-dd');
+    if (cv2) {
+      const { ctx, w, h } = cv2;
+      const pad = { l: 68, r: 16, t: 14, b: 26 };
+      const ddKeys = ['combined_desk', 'svi_bl_arb', 'fw_polytope_arb', 'naive_flat_bs'];
+      const ddCols = ['#22d3ee', '#10b981', '#a78bfa', '#f43f5e'];
+      let ymin = -1000, ymax = 500;
+      for (const k of ddKeys) for (const v of dd[k]) if (v < ymin) ymin = v;
+      ymin *= 1.08;
+      const n = dd.combined_desk.length;
+      drawAxes(ctx, w, h, pad, ymin, ymax, v => fmtUSD(v / 1000, 0) + 'k', [
+        { frac: 0, text: 'Day 30' }, { frac: 0.5, text: 'Day 60' }, { frac: 1, text: 'Day 89' }
+      ]);
+      const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+      ddKeys.forEach((k, idx) => {
+        ctx.strokeStyle = ddCols[idx]; ctx.lineWidth = idx === 0 ? 2.4 : 1.5; ctx.beginPath();
+        dd[k].forEach((v, i) => {
+          const x = pad.l + (i / (n - 1)) * pw;
+          const y = pad.t + ph * (1 - (v - ymin) / (ymax - ymin));
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
       });
-      ctx.stroke();
+      const cm = DATA.walkforward_backtest.metrics.combined_desk;
+      document.getElementById('dd-summary').textContent = `Desk Max DD: ${fmtUSD(cm.max_drawdown)} vs Flat-BS ${fmtUSD(DATA.walkforward_backtest.metrics.naive_flat_bs.max_drawdown)}`;
     }
   }
 
-  const cv2 = setupCanvas('cv-oos-dd');
-  if (cv2) {
-    const { ctx, w, h } = cv2;
-    const pad = { l: 68, r: 16, t: 14, b: 26 };
-    const ddKeys = ['combined_desk', 'svi_bl_arb', 'fw_polytope_arb', 'naive_flat_bs'];
-    const ddCols = ['#22d3ee', '#10b981', '#a78bfa', '#f43f5e'];
-    let ymin = -1000, ymax = 500;
-    for (const k of ddKeys) for (const v of dd[k]) if (v < ymin) ymin = v;
-    ymin *= 1.08;
-    const n = dd.combined_desk.length;
-    drawAxes(ctx, w, h, pad, ymin, ymax, v => fmtUSD(v / 1000, 0) + 'k', [
-      { frac: 0, text: 'Day 30' }, { frac: 0.5, text: 'Day 60' }, { frac: 1, text: 'Day 89' }
-    ]);
+  // Render Digital Pin Gamma Profile Canvas
+  const dg = DATA.desk_risk_greeks || {};
+  const prof = dg.pin_gamma_profile || [];
+  const cvPin = setupCanvas('cv-pin-gamma');
+  if (cvPin && prof.length) {
+    const { ctx, w, h } = cvPin;
+    const pad = { l: 60, r: 16, t: 14, b: 26 };
     const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
-    ddKeys.forEach((k, idx) => {
-      ctx.strokeStyle = ddCols[idx];
-      ctx.lineWidth = idx === 0 ? 2.4 : 1.5;
-      ctx.beginPath();
-      dd[k].forEach((v, i) => {
-        const x = pad.l + (i / (n - 1)) * pw;
-        const y = pad.t + ph * (1 - (v - ymin) / (ymax - ymin));
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      });
-      ctx.stroke();
+    const gs = prof.map(p => p.pin_gamma_usd_per_1k2);
+    const ymin = Math.min(-200, ...gs) * 1.15, ymax = Math.max(200, ...gs) * 1.15;
+    drawAxes(ctx, w, h, pad, ymin, ymax, v => fmtUSD(v, 0), [
+      { frac: 0, text: '-8%' }, { frac: 0.5, text: 'Strike K_atm' }, { frac: 1, text: '+8%' }
+    ]);
+    const xk = pad.l + 0.5 * pw;
+    ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 1.2; ctx.setLineDash([3,3]);
+    ctx.beginPath(); ctx.moveTo(xk, pad.t); ctx.lineTo(xk, pad.t + ph); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = '#a78bfa'; ctx.lineWidth = 2.5; ctx.beginPath();
+    prof.forEach((p, i) => {
+      const x = pad.l + (i / (prof.length - 1)) * pw;
+      const y = pad.t + ph * (1 - (p.pin_gamma_usd_per_1k2 - ymin) / (ymax - ymin));
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     });
-    const cm = DATA.walkforward_backtest.metrics.combined_desk;
-    document.getElementById('dd-summary').textContent = `Desk Max DD: ${fmtUSD(cm.max_drawdown)} vs Flat-BS ${fmtUSD(DATA.walkforward_backtest.metrics.naive_flat_bs.max_drawdown)}`;
+    ctx.stroke();
   }
 }
 
-// --- TAB 2: SVI & BL ---
+// --- TAB 2: SVI, PHANTOM ARB AUTOPSY & EXOTICS ---
 function initTab2() {
+  const lv = DATA.live_market_validation || {};
+  if (lv.available && lv.deribit && lv.deribit.calibrated_slices.length) {
+    const ref = lv.deribit.calibrated_slices.find(s => s.expiry_code === '25DEC26') || lv.deribit.calibrated_slices[lv.deribit.calibrated_slices.length - 2];
+    if (ref) {
+      document.getElementById('svi-fwd').value = Math.round(ref.forward / 250) * 250;
+      document.getElementById('svi-a').value = ref.a.toFixed(3);
+      document.getElementById('svi-b').value = ref.b.toFixed(3);
+      document.getElementById('svi-rho').value = ref.rho.toFixed(2);
+      document.getElementById('svi-sig').value = ref.sigma.toFixed(2);
+      document.getElementById('svi-days').value = Math.round(ref.expiry_days);
+      document.getElementById('svi-k').value = Math.round(ref.forward / 500) * 500;
+    }
+  }
+
   ['svi-fwd','svi-a','svi-b','svi-rho','svi-sig','svi-days','svi-drift','svi-k'].forEach(id => {
     document.getElementById(id).addEventListener('input', renderTab2);
   });
+
+  // Phantom Arb Autopsy headline & table
+  const auto = lv.phantom_arb_autopsy || {};
+  if (auto.available && auto.headline_contract) {
+    const hc = auto.headline_contract;
+    const pill = document.getElementById('autopsy-headline-pill');
+    pill.textContent = `${auto.locked_executable_arbs_count} Locked Arbs | Mean Jensen Bias ${fmtNum(auto.mean_jensen_bias_bps, 0)} bps`;
+    document.getElementById('autopsy-summary-box').innerHTML = [
+      ['Headline Autopsy Leg', hc.label, 'cya'],
+      ['Kalshi Screen / Fee', `${(hc.venue_bid*100).toFixed(0)}¢ / ${(hc.venue_ask*100).toFixed(0)}¢ (${fmtNum(hc.fee_bps,0)} bps)`, ''],
+      ['Naive Cal Prob Blend', `${(hc.naive_cal_bl_fair*100).toFixed(2)}% (+${fmtNum(hc.naive_net_edge_bps,0)} Fake Edge)`, 'neg'],
+      ['Diurnal Var-Time SVI BL', `${(hc.bl_fair*100).toFixed(2)}% (${fmtNum(hc.net_edge_bps,1)} bps Net)`, 'pos'],
+      ['Jensen Concavity Bias', `+${fmtNum(hc.jensen_bias_bps, 1)} bps phantom inflation`, 'amb'],
+      [`Exec Deribit ${hc.deribit_hedge_exp || ''} CS`, `${(hc.exec_cs_bid*100).toFixed(1)}¢ / ${(hc.exec_cs_ask*100).toFixed(1)}¢ (${fmtUSD(hc.pin_width_usd,0)} Pin, ${hc.clock_gap_hours}h Gap)`, 'vio'],
+    ].map(([l, v, c]) => `<div class="mini-stat"><div class="lbl">${l}</div><div class="val mono ${c}" style="font-size:13px;">${v}</div></div>`).join('');
+  }
+
+  const liveMatches = lv.cross_venue_btc_matches || [];
+  document.getElementById('tbl-live-kalshi').innerHTML = liveMatches.slice(0, 12).map(r => {
+    const sc = r.signal === 'BUY_YES' ? 'pill-ok' : (r.signal === 'SELL_YES' ? 'pill-bad' : 'pill-warn');
+    const csTxt = r.exec_cs_bid !== null && r.exec_cs_bid !== undefined ? `${(r.exec_cs_bid*100).toFixed(1)}/${(r.exec_cs_ask*100).toFixed(1)}¢` : 'Range/Put';
+    const lkTxt = r.exec_cs_bid !== null && r.exec_cs_bid !== undefined ? `${fmtNum(r.locked_exec_arb_bps, 0)} bps` : '—';
+    return `<tr>
+      <td class="mono">${r.label}</td>
+      <td class="mono">${fmtNum(r.expiry_days, 2)}d</td>
+      <td class="mono">${(r.naive_cal_bl_fair * 100).toFixed(2)}%</td>
+      <td class="mono cya" style="font-weight:700">${(r.bl_fair * 100).toFixed(2)}%</td>
+      <td class="mono ${Math.abs(r.jensen_bias_bps) > 100 ? 'amb' : ''}">${r.jensen_bias_bps >= 0 ? '+' : ''}${fmtNum(r.jensen_bias_bps, 0)}</td>
+      <td class="mono">${(r.venue_bid * 100).toFixed(0)}/${(r.venue_ask * 100).toFixed(0)}¢</td>
+      <td class="mono">${csTxt}</td>
+      <td class="mono">${fmtNum(r.fee_bps, 0)}</td>
+      <td class="mono ${r.net_edge_bps > 0 ? 'pos' : ''}">${fmtNum(r.net_edge_bps, 0)}</td>
+      <td class="mono neg">${lkTxt}</td>
+      <td><span class="pill ${sc}">${r.signal}</span></td>
+    </tr>`;
+  }).join('');
+
+  // Polymarket SLV One-Touch Exotics table & KPIs
+  const slv = lv.polymarket_barrier_surface || {};
+  if (slv.available) {
+    const stp = slv.stopping_time_polytope || {};
+    document.getElementById('slv-badge').textContent = `SLV λ=${fmtNum(slv.lambda_slv,3)} | LOOCV ${fmtNum(slv.loocv_rmse_bps,0)} vs ${fmtNum(slv.flat_rmse_bps,0)} bps Flat`;
+    document.getElementById('slv-kpis').innerHTML = [
+      ['Calibrated SLV Mixing λ', fmtNum(slv.lambda_slv, 3), 'cya'],
+      ['Flat ATM BGK RMSE', `${fmtNum(slv.flat_rmse_bps, 1)} bps`, 'neg'],
+      ['Full SVI Wing RMSE', `${fmtNum(slv.wing_rmse_bps, 1)} bps`, 'amb'],
+      ['SLV LOOCV OOS RMSE', `${fmtNum(slv.loocv_rmse_bps, 1)} bps`, 'pos'],
+      ['Dec $60k | Surv Nov', stp.available && stp.implied_fwd_dec60_given_surv_nov !== null ? `${(stp.implied_fwd_dec60_given_surv_nov*100).toFixed(1)}%` : 'N/A', 'vio'],
+    ].map(([l, v, c]) => `<div class="mini-stat"><div class="lbl">${l}</div><div class="val mono ${c}">${v}</div></div>`).join('');
+
+    document.getElementById('tbl-pm-barriers').innerHTML = (slv.barriers || []).map(b => `
+      <tr>
+        <td class="mono">${b.short_label}</td>
+        <td class="mono cya" style="font-weight:700">${(b.pm_mid*100).toFixed(1)}¢</td>
+        <td class="mono">${(b.ot_flat_bgk*100).toFixed(1)}¢</td>
+        <td class="mono pos" style="font-weight:700">${(b.ot_slv_pred*100).toFixed(1)}¢</td>
+        <td class="mono">${(b.ot_wing_bgk*100).toFixed(1)}¢</td>
+        <td class="mono">${(b.euro_put_bl*100).toFixed(1)}¢ (${fmtNum(b.bowie_carr_ratio,2)}x)</td>
+      </tr>`).join('');
+  }
+
   const empRows = DATA.empirical_svi.events_30d;
   document.getElementById('tbl-svi-emp').innerHTML = empRows.map(r => {
     const dirCls = r.direction === 'BUY_PM' ? 'pill-ok' : (r.direction === 'SELL_PM' ? 'pill-bad' : 'pill-warn');
@@ -825,22 +1022,6 @@ function initTab2() {
       <td class="mono">${(r.pm_bid * 100).toFixed(1)} / ${(r.pm_ask * 100).toFixed(1)}%</td>
       <td class="mono ${r.edge_bps >= 80 ? 'pos' : ''}">${fmtNum(r.edge_bps, 0)}</td>
       <td><span class="pill ${dirCls}">${r.direction}</span></td>
-    </tr>`;
-  }).join('');
-
-  const liveMatches = (DATA.live_market_validation && DATA.live_market_validation.cross_venue_btc_matches) || [];
-  document.getElementById('tbl-live-kalshi').innerHTML = liveMatches.slice(0, 14).map(r => {
-    const sc = r.signal === 'BUY_YES' ? 'pill-ok' : (r.signal === 'SELL_YES' ? 'pill-bad' : 'pill-warn');
-    return `<tr>
-      <td class="mono">${r.label}</td>
-      <td class="mono">${fmtNum(r.expiry_days, 2)}d</td>
-      <td class="mono">${(r.bs_flat * 100).toFixed(2)}%</td>
-      <td class="mono ${r.skew_corr >= 0 ? 'pos' : 'neg'}">${r.skew_corr >= 0 ? '+' : ''}${(r.skew_corr * 100).toFixed(2)}%</td>
-      <td class="mono cya" style="font-weight:700">${(r.bl_fair * 100).toFixed(2)}%</td>
-      <td class="mono">${(r.venue_bid * 100).toFixed(1)} / ${(r.venue_ask * 100).toFixed(1)}%</td>
-      <td class="mono">${fmtNum(r.fee_bps, 0)}</td>
-      <td class="mono ${r.net_edge_bps > 0 ? 'pos' : ''}">${fmtNum(r.net_edge_bps, 0)}</td>
-      <td><span class="pill ${sc}">${r.signal}</span></td>
     </tr>`;
   }).join('');
 }
@@ -873,7 +1054,9 @@ function renderTab2() {
   const driftPct = +document.getElementById('svi-drift').value;
   const Kstar = +document.getElementById('svi-k').value;
   const T = days / 365.0;
-  const m = 0.014;
+  const lv = DATA.live_market_validation || {};
+  const ref25 = lv.available && lv.deribit.calibrated_slices ? lv.deribit.calibrated_slices.find(s => s.expiry_code === '25DEC26') : null;
+  const m = ref25 ? ref25.m : 0.014;
 
   document.getElementById('svi-v-fwd').textContent = fmtNum(F, 0);
   document.getElementById('svi-v-a').textContent = a.toFixed(3);
@@ -901,13 +1084,11 @@ function renderTab2() {
     if (pt.g < minG) minG = pt.g;
     densQ.push(pt.dens);
 
-    // Flat ATM lognormal density
     const k = Math.log(K / F);
     const sw0 = Math.sqrt(atmW);
     const d20 = -k / sw0 - 0.5 * sw0;
     densBS.push(normPdf(d20) / (K * sw0));
 
-    // Esscher P-density
     const tilt = Math.exp(Math.min(8, Math.max(-8, eta * k)));
     const qp = pt.dens * tilt;
     densP.push(qp);
@@ -943,13 +1124,11 @@ function renderTab2() {
     const { ctx, w, h } = cv1;
     const pad = { l: 52, r: 52, t: 14, b: 26 };
     const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
-    const ivMin = Math.min(...ivs) * 0.92, ivMax = Math.max(...ivs) * 1.08;
+    const ivMin = Math.min(...ivs) * 0.90, ivMax = Math.max(...ivs) * 1.10;
     drawAxes(ctx, w, h, pad, ivMin, ivMax, v => v.toFixed(0) + '%', [
       { frac: 0, text: fmtUSD(kMin, 0) }, { frac: 0.45, text: 'Fwd' }, { frac: 1, text: fmtUSD(kMax, 0) }
     ]);
-    // IV smile
-    ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2.4;
-    ctx.beginPath();
+    ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2.4; ctx.beginPath();
     ivs.forEach((v, i) => {
       const x = pad.l + (i / (N - 1)) * pw;
       const y = pad.t + ph * (1 - (v - ivMin) / (ivMax - ivMin));
@@ -957,28 +1136,24 @@ function renderTab2() {
     });
     ctx.stroke();
 
-    // Overlay Durrleman g(k) scaled on secondary axis [0 .. max(1.5, max(gs))]
     const gMax = Math.max(1.5, ...gs), gMin = Math.min(-0.2, ...gs);
     ctx.strokeStyle = minG >= 0 ? '#10b981' : '#f43f5e';
-    ctx.lineWidth = 1.6;
-    ctx.setLineDash([4, 3]);
-    ctx.beginPath();
+    ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]); ctx.beginPath();
     gs.forEach((g, i) => {
       const x = pad.l + (i / (N - 1)) * pw;
       const y = pad.t + ph * (1 - (g - gMin) / (gMax - gMin));
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     });
-    ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.stroke(); ctx.setLineDash([]);
 
-    // Overlay empirical 30d Deribit IV dots
-    const emp30 = DATA.empirical_svi.slices[1];
+    const dotStrikes = ref25 ? ref25.strikes : DATA.empirical_svi.slices[1].obs_strikes;
+    const dotIvs = ref25 ? ref25.obs_ivs : DATA.empirical_svi.slices[1].obs_ivs;
     ctx.fillStyle = '#f59e0b';
-    emp30.obs_strikes.forEach((sk, idx) => {
+    dotStrikes.forEach((sk, idx) => {
       if (sk >= kMin && sk <= kMax) {
         const x = pad.l + ((sk - kMin) / (kMax - kMin)) * pw;
-        const y = pad.t + ph * (1 - (emp30.obs_ivs[idx] * 100 - ivMin) / (ivMax - ivMin));
-        ctx.beginPath(); ctx.arc(x, y, 3.3, 0, Math.PI * 2); ctx.fill();
+        const y = pad.t + ph * (1 - (dotIvs[idx] * 100 - ivMin) / (ivMax - ivMin));
+        ctx.beginPath(); ctx.arc(x, y, 3.0, 0, Math.PI * 2); ctx.fill();
       }
     });
   }
@@ -992,10 +1167,7 @@ function renderTab2() {
     drawAxes(ctx, w, h, pad, 0, dMax, v => (v * 1e5).toFixed(1) + 'e-5', [
       { frac: 0, text: fmtUSD(kMin, 0) }, { frac: 0.45, text: 'Fwd' }, { frac: 1, text: fmtUSD(kMax, 0) }
     ]);
-
-    // Shade S_T > Kstar region under BL q_Q
-    ctx.fillStyle = 'rgba(34, 211, 238, 0.16)';
-    ctx.beginPath();
+    ctx.fillStyle = 'rgba(34, 211, 238, 0.16)'; ctx.beginPath();
     let started = false;
     ks.forEach((K, i) => {
       if (K >= Kstar) {
@@ -1006,11 +1178,8 @@ function renderTab2() {
       }
     });
     if (started) { ctx.lineTo(pad.l + pw, pad.t + ph); ctx.closePath(); ctx.fill(); }
-
-    const curves = [[densBS, '#64748b', [4,3], 1.5], [densPNorm, '#a78bfa', [], 1.8], [densQ, '#22d3ee', [], 2.4]];
-    for (const [arr, col, dash, lw] of curves) {
-      ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.setLineDash(dash);
-      ctx.beginPath();
+    for (const [arr, col, dash, lw] of [[densBS, '#64748b', [4,3], 1.5], [densPNorm, '#a78bfa', [], 1.8], [densQ, '#22d3ee', [], 2.4]]) {
+      ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.setLineDash(dash); ctx.beginPath();
       arr.forEach((v, i) => {
         const x = pad.l + (i / (N - 1)) * pw;
         const y = pad.t + ph * (1 - v / dMax);
@@ -1019,10 +1188,53 @@ function renderTab2() {
       ctx.stroke();
     }
     ctx.setLineDash([]);
-    // Target strike line
     const xk = pad.l + ((Kstar - kMin) / (kMax - kMin)) * pw;
     ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 1.4;
     ctx.beginPath(); ctx.moveTo(xk, pad.t); ctx.lineTo(xk, pad.t + ph); ctx.stroke();
+  }
+
+  // Diurnal 24h UTC Variance Clock Chart
+  const dc = lv.diurnal_variance_clock || {};
+  const cvClk = setupCanvas('cv-diurnal-clock');
+  if (cvClk && dc.hourly_weights) {
+    const { ctx, w, h } = cvClk;
+    const pad = { l: 48, r: 12, t: 12, b: 24 };
+    const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+    const hw = dc.hourly_weights;
+    const ymax = Math.max(3.5, ...hw) * 1.1;
+    drawAxes(ctx, w, h, pad, 0, ymax, v => v.toFixed(1) + 'x', [
+      { frac: 0.04, text: '00Z' }, { frac: 0.35, text: '08Z Deribit' }, { frac: 0.62, text: '15Z NYSE' }, { frac: 0.92, text: '22Z Kalshi' }
+    ]);
+    const slot = pw / 24;
+    hw.forEach((val, hr) => {
+      const x = pad.l + hr * slot;
+      const bh = (val / ymax) * ph;
+      ctx.fillStyle = (hr >= 14 && hr <= 15) ? '#f59e0b' : (hr >= 8 && hr <= 22 ? '#22d3ee' : '#475569');
+      ctx.fillRect(x + slot * 0.16, pad.t + ph - bh, slot * 0.68, bh);
+    });
+  }
+
+  // Polymarket 7-Barrier SLV Comparison Chart
+  const slv = lv.polymarket_barrier_surface || {};
+  const cvBar = setupCanvas('cv-pm-barriers');
+  if (cvBar && slv.available && slv.barriers) {
+    const { ctx, w, h } = cvBar;
+    const pad = { l: 50, r: 14, t: 14, b: 26 };
+    const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+    const bs = slv.barriers;
+    drawAxes(ctx, w, h, pad, 0, 0.72, v => (v * 100).toFixed(0) + '¢',
+      bs.map((b, i) => ({ frac: (i + 0.5) / bs.length, text: b.short_label.replace('Dec ','D ').replace('Nov ','N ') }))
+    );
+    const grp = pw / bs.length;
+    bs.forEach((b, i) => {
+      const x0 = pad.l + i * grp;
+      const bars = [[b.ot_flat_bgk, '#64748b'], [b.pm_mid, '#22d3ee'], [b.ot_slv_pred, '#10b981'], [b.ot_wing_bgk, '#a78bfa']];
+      bars.forEach(([val, col], k) => {
+        const bh = Math.min(ph, (val / 0.72) * ph);
+        ctx.fillStyle = col;
+        ctx.fillRect(x0 + grp * (0.1 + k * 0.2), pad.t + ph - bh, grp * 0.17, bh);
+      });
+    });
   }
 }
 
@@ -1032,6 +1244,27 @@ function initTab3() {
   ['fw-shock','fw-sp','fw-lam'].forEach(id => {
     document.getElementById(id).addEventListener('input', renderTab3);
   });
+  const lv = DATA.live_market_validation || {};
+  const kp = lv.kalshi_btc_polytope || {};
+  const pp = lv.polymarket_fed_polytope || {};
+  const ko = lv.kalshi_bracket_overround || {};
+  const slv = lv.polymarket_barrier_surface || {};
+  const stp = slv.stopping_time_polytope || {};
+  const l2m = lv.l2_microstructure || {};
+
+  document.getElementById('live-poly-kpis').innerHTML = [
+    ['KXBTC 50-Bracket Ask Sum', ko.available ? `${fmtUSD(ko.sum_asks,2)} (+${fmtNum(ko.full_overround*100,1)}%)` : 'N/A', 'amb'],
+    ['34 Min-Tick Tail Retail EV', ko.available ? `${ko.tail_retail_taker_ev_pct.toFixed(1)}% Taker EV` : 'N/A', 'neg'],
+    ['Passive 99¢-NO Maker Edge', ko.available ? `+${fmtUSD(ko.tail_passive_no_maker_edge_usd, 3)} / set` : 'N/A', 'pos'],
+    ['Live L2 ATM vs Wing Spread', l2m.available ? `${fmtNum(l2m.atm_mean_spread_bps,0)} vs ${fmtNum(l2m.wing_mean_spread_bps,0)} bps` : 'N/A', 'cya'],
+  ].map(([l, v, c]) => `<div class="mini-stat"><div class="lbl">${l}</div><div class="val mono ${c}">${v}</div></div>`).join('');
+
+  const pRows = [];
+  if (kp.available) pRows.push([kp.event_title, `${kp.num_contracts} legs x ${kp.num_states} states`, `Range mids: ${kp.sum_brackets_mids.toFixed(3)}`, `${fmtNum(kp.fw_elapsed_us,0)} us | KL=${kp.kl_divergence.toFixed(4)} | viol=${kp.l2_violation.toExponential(1)}`, 'Coherent inside fees/spreads']);
+  if (stp.available) pRows.push(['Polymarket 7x17 Stopping-Time Barrier Polytope', `${stp.num_contracts} legs x ${stp.num_valid_states} path states`, `Nov60=${(slv.barriers[1].pm_mid*100).toFixed(1)}c / Dec60=${(slv.barriers[4].pm_mid*100).toFixed(1)}c`, `${fmtNum(stp.fw_elapsed_us,0)} us | KL=${stp.kl_divergence.toExponential(1)} | viol=0`, `Implied Dec|No-Nov=${(stp.implied_fwd_dec60_given_surv_nov*100).toFixed(1)}%`]);
+  if (pp.available) pRows.push([pp.event_title, `${pp.num_contracts} legs x ${pp.num_states} states`, `Bids ${pp.sum_bids.toFixed(3)} / Asks ${pp.sum_asks.toFixed(3)}`, `${fmtNum(pp.fw_elapsed_us,0)} us | Floor +${fmtNum(pp.min_state_payout*1e4,1)} bps`, 'Pre-gas bid excess only']);
+  if (ko.available) pRows.push(['Kalshi KXBTC-26NOV2017 Minimum-Tick Discretization', `16 Core + 34 Tail (50 total)`, `Core ${ko.core_sum_bids.toFixed(2)}/${ko.core_sum_asks.toFixed(2)} | Tail $${ko.tail_sum_asks.toFixed(2)}+$${ko.tail_sum_taker_fees.toFixed(2)} fee`, `True Deribit BL tail mass: ${(ko.tail_svi_bl_prob_sum*100).toFixed(2)}%`, `Retail EV ${ko.tail_retail_taker_ev_pct.toFixed(1)}% (Zero-fee NO Maker +$${ko.tail_passive_no_maker_edge_usd.toFixed(3)})`]);
+  document.getElementById('tbl-live-poly-summary').innerHTML = pRows.map(r => `<tr><td style="font-weight:600">${r[0]}</td><td class="mono">${r[1]}</td><td class="mono">${r[2]}</td><td class="mono cya">${r[3]}</td><td><span class="pill pill-cya">${r[4]}</span></td></tr>`).join('');
 }
 function setFwPreset(name, btn) {
   fwPreset = name;
@@ -1062,7 +1295,6 @@ function solveFwBidAskJS(A, qBid, qAsk, maxIters=180) {
     const dir = new Array(M);
     const gMax = usePw ? p[sAw] : 1.0;
     for (let i = 0; i < M; i++) dir[i] = usePw ? (A[i][sFw] - A[i][sAw]) : (A[i][sFw] - mu[i]);
-    // Exact line search bisection on derivative
     let lo = 0, hi = gMax;
     const drv = g => {
       let s = 0;
@@ -1175,7 +1407,6 @@ function renderTab3() {
       const x = pad.l + i * slot;
       const yQ = pad.t + ph * (1 - qMid[i]);
       const yMu = pad.t + ph * (1 - fwRes.mu[i]);
-      // Trade leg bar scaled cleanly at bottom/center
       const d = fwRes.delta[i];
       if (Math.abs(d) > 0.01) {
         ctx.fillStyle = d > 0 ? 'rgba(16,185,129,0.55)' : 'rgba(244,63,94,0.55)';
@@ -1217,7 +1448,6 @@ function renderTab3() {
     const pad = { l: 52, r: 16, t: 12, b: 24 };
     const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
     const sc = lat.sizer_curve;
-    // Recompute Net EV dynamically with live legging lambda slider!
     const baseLam = 0.35;
     const netLive = sc.lots.map((_, i) => sc.gross_edge[i] - sc.slippage_cost[i] - sc.legging_penalty[i] * (lam / baseLam));
     const allY = [...sc.gross_edge, ...netLive];
@@ -1263,7 +1493,7 @@ function initTab4() {
   const mm = DATA.mm_microstructure;
   const rows = [
     ['GM + VPIN + QR + SVI', mm.gm_vpin_qr_svi, 'cya'],
-    ['Avellaneda-Stoikov', mm.avellaneda_stoikov, ''],
+    ['Avellaneda-Stoikov', mm.avellaneda_stoikov, 'amb'],
     ['Naive Symmetric Mid', mm.naive_mid, 'neg'],
   ];
   document.getElementById('tbl-mm-comp').innerHTML = rows.map(([lbl, r, cls]) => `
@@ -1272,6 +1502,7 @@ function initTab4() {
       <td class="mono ${r.total_pnl >= 0 ? 'pos' : 'neg'}">${fmtUSD(r.total_pnl, 2)}</td>
       <td class="mono pos">${fmtUSD(r.spread_capture, 2)}</td>
       <td class="mono neg">${fmtUSD(r.adverse_selection_cost, 2)}</td>
+      <td class="mono ${r.inventory_carry_pnl >= 0 ? 'pos' : 'neg'}">${fmtUSD(r.inventory_carry_pnl, 2)}</td>
       <td class="mono">${fmtUSD(r.hedge_pnl, 2)}</td>
       <td class="mono cya">${r.toxic_cancels}</td>
       <td class="mono">${r.max_abs_inventory}</td>
@@ -1302,7 +1533,6 @@ function renderTab4() {
     });
   }
 
-  // Interactive Glosten-Milgrom Spread Simulator
   const pi = +document.getElementById('gm-pi').value;
   const alpha = +document.getElementById('gm-alpha').value;
   const psi = +document.getElementById('gm-psi').value;
@@ -1389,16 +1619,56 @@ function renderTab4() {
   }
 }
 
-// --- TAB 5: EVENT/VOL MM SEAT GAME ---
+// --- TAB 5: PROP DESK SEAT (8 REAL TRADING DILEMMAS) ---
 const SEAT_ROUNDS = [
-  { name: 'Pre-CPI Calm Flow', desc: 'Low informed toxicity (alpha=12%), tight spreads, moderate retail interest.', alpha: 0.12, jump: 0.02, sviEdgeBps: 75, arbEdgeBps: 35, optLot: 320, optSp: 45, optSkew: 0.9, optHedge: 40 },
-  { name: 'Hot CPI Toxic Sweep', desc: 'Surprise upside inflation print! Informed flow spikes (alpha=48%); tight naive quotes get run over.', alpha: 0.48, jump: 0.16, sviEdgeBps: 140, arbEdgeBps: 85, optLot: 420, optSp: 115, optSkew: 2.2, optHedge: 90 },
-  { name: 'Retail 100k+Cut Joint FOMO', desc: 'Prediction markets overbid "BTC >= 100k AND Cut" by +480 bps above Frechet bound; L2 depth ~520 lots.', alpha: 0.22, jump: 0.05, sviEdgeBps: 110, arbEdgeBps: 195, optLot: 520, optSp: 65, optSkew: 1.2, optHedge: 70 },
-  { name: 'Deribit Crash Skew Steepening', desc: 'BTC drops -6%; Deribit SVI skew steepens to -0.44 while PM binaries lag by 340 bps!', alpha: 0.30, jump: 0.11, sviEdgeBps: 260, arbEdgeBps: 90, optLot: 460, optSp: 85, optSkew: 1.6, optHedge: 95 },
-  { name: 'Whale Stop-Hunt L3 Depletion', desc: 'Rolling VPIN hits 0.68! Large L3 sweeps drain BBO queues — widen spread or cancel stale bids.', alpha: 0.54, jump: 0.19, sviEdgeBps: 120, arbEdgeBps: 60, optLot: 260, optSp: 135, optSkew: 2.4, optHedge: 90 },
-  { name: 'FOMC Dovish Leak Catalyst', desc: 'Heavy directional flow ahead of 14:00 EST statement; high inventory skew & hedge protect book.', alpha: 0.44, jump: 0.15, sviEdgeBps: 190, arbEdgeBps: 110, optLot: 440, optSp: 110, optSkew: 2.0, optHedge: 95 },
-  { name: 'Multi-Bracket Partition Squeeze', desc: '8 BTC brackets sum to 1.045 on bids; huge polytope arb, but L2 depth saturates sharply past 650 lots!', alpha: 0.18, jump: 0.04, sviEdgeBps: 95, arbEdgeBps: 220, optLot: 600, optSp: 55, optSkew: 1.1, optHedge: 60 },
-  { name: '08:00 UTC Expiry Pinning', desc: 'Final hour before Deribit 08:00 UTC vs Polymarket 12:00 UTC settlement; manage pin risk cleanly.', alpha: 0.28, jump: 0.10, sviEdgeBps: 170, arbEdgeBps: 75, optLot: 380, optSp: 80, optSkew: 1.8, optHedge: 85 },
+  {
+    name: 'Nov 18 $64.5k Phantom Arb Trap',
+    desc: 'Naive probability blend flags +270 bps BUY on Kalshi 61/62c! True Diurnal Var-Time SVI gives 63.96% (-3.5 bps net of 200 bps fee), and Deribit [64k,65k] CS trades 51.3/72.0c. Do not chase phantom taker lots!',
+    lesson: 'Jensen concavity + $1k pin width + 200 bps Kalshi fee kill naive cross-venue scanner edges.',
+    alpha: 0.14, jump: 0.03, sviEdgeBps: 55, arbEdgeBps: 25, optLot: 150, optSp: 55, optSkew: 1.0, optHedge: 75
+  },
+  {
+    name: 'Polymarket Dec $45k Dip SLV Calibration',
+    desc: 'Flat Deribit 38.4% ATM vol prices Dec $45k dip at 0.7c vs PM 7.3c! SVI put wing is 65.1% -> calibrate lambda_SLV ~0.61 + BGK 1m candle shift (fair 8.0c) & hedge vanna.',
+    lesson: 'Flat ATM vol underprices tail one-touch barriers by ~660 bps; SLV lambda~0.61 matches wings without overshooting.',
+    alpha: 0.24, jump: 0.08, sviEdgeBps: 185, arbEdgeBps: 75, optLot: 380, optSp: 75, optSkew: 1.4, optHedge: 90
+  },
+  {
+    name: '15:00 UTC NYSE/IBIT Open (3.16x Variance)',
+    desc: 'US ETF cash open approaches: hourly BTC variance jumps 3.16x above quiet Asian hours! Widen L3 binary quotes and switch surface interpolation to empirical theta(t) variance-time.',
+    lesson: '46% of BTC daily variance hits in 13-21 UTC US cash hours; flat calendar clocks systematically misprice afternoon Kalshi expiries.',
+    alpha: 0.34, jump: 0.11, sviEdgeBps: 135, arbEdgeBps: 85, optLot: 340, optSp: 95, optSkew: 1.7, optHedge: 85
+  },
+  {
+    name: 'Deribit Crash Put-Skew Spike (rho -> -0.35)',
+    desc: 'BTC drops -7%; parallel ATM Vega is near zero at strike, yet Skew-Vanna jumps +220 bps on SVI! Recalibrate SVI rho & hold static call-spread vanna hedge.',
+    lesson: 'ATM digitals carry minimal parallel BS Vega (d2~0) yet massive Skew-Vanna (-dP/d_rho).',
+    alpha: 0.36, jump: 0.13, sviEdgeBps: 245, arbEdgeBps: 90, optLot: 420, optSp: 95, optSkew: 1.8, optHedge: 95
+  },
+  {
+    name: 'Kalshi 50-Bracket $1.40 Tick Overround',
+    desc: 'Retail bidders pay $0.45 ask + $0.34 taker fees for 34 OTM 1c tail brackets worth 14.3% (-81.9% EV). Quote passively on YES/NO without crossing taker fees on tail spam.',
+    lesson: 'Rounding up to $0.01 min-tick + $0.01 min taker fee creates structural -82% taker drag on 50-bracket wings.',
+    alpha: 0.16, jump: 0.04, sviEdgeBps: 120, arbEdgeBps: 165, optLot: 520, optSp: 55, optSkew: 1.1, optHedge: 60
+  },
+  {
+    name: 'FOMC VPIN=0.68 Informed Drift Burst',
+    desc: 'Toxic whale sweeps hammer your ask as VPIN surges to 0.68! Naive Avellaneda-Stoikov keeps leaning against inventory and loses; widen + Bayesian update fast + activate HFT cancel protection.',
+    lesson: 'Symmetric inventory mean-reversion fails under Glosten-Milgrom belief drift; Bayesian posterior + VPIN throttle cuts max |Inv| >55%.',
+    alpha: 0.54, jump: 0.19, sviEdgeBps: 130, arbEdgeBps: 70, optLot: 260, optSp: 135, optSkew: 2.4, optHedge: 90
+  },
+  {
+    name: 'Joint KXBTC + KXBTCD L2 Depth Sizer',
+    desc: 'Multi-leg Frank-Wolfe hyperplane spots +240 bps cross-market distortion across 24 contracts, but L2 depth thins past 580 lots and legging aversion is high.',
+    lesson: 'Uncapped top-of-book arbs blow up from partial-fill legging; maximize concave Net EV - Slippage - lambda*Var.',
+    alpha: 0.22, jump: 0.05, sviEdgeBps: 105, arbEdgeBps: 230, optLot: 560, optSp: 65, optSkew: 1.3, optHedge: 70
+  },
+  {
+    name: '17:00 EST BRTI Pin Gamma Corridor',
+    desc: 'BTC hovers $120 below ATM strike 30m before 60s BRTI close while Deribit [K-4%, K+4%] call spread protects only 5.4% inside local pin corridor. Cut net binary pin exposure & widen!',
+    lesson: 'Static vanilla call spreads hedge outer tails (~88% Delta) yet leave sharp +-Pin Gamma inside [K-dK, K+dK].',
+    alpha: 0.30, jump: 0.14, sviEdgeBps: 165, arbEdgeBps: 60, optLot: 300, optSp: 105, optSkew: 2.0, optHedge: 90
+  },
 ];
 
 let seatState = {};
@@ -1409,18 +1679,15 @@ function resetSeatGame() {
 }
 
 function evalRoundPnL(rd, halfSpBps, skew, hedgePct, arbLots) {
-  // 1. MM Spread Capture vs Toxic Adverse Selection
   const fillRate = Math.max(0.15, 1.35 - halfSpBps / 115.0);
   const spreadPnl = 2200 * fillRate * (halfSpBps / 100.0) * (1 - 0.5 * rd.alpha);
   const toxicExp = Math.max(0.05, 1.4 - halfSpBps / 95.0) * Math.max(0.25, 1.15 - 0.32 * skew);
   const advPnl = -7800 * rd.alpha * rd.jump * toxicExp * 6.5;
 
-  // 2. SVI Call-Spread Edge + Hedge Protection
   const sviArbPnl = 1400 * (rd.sviEdgeBps / 100.0) * (hedgePct / 100.0);
   const jumpProtection = (1 - hedgePct / 100.0) * (-9500 * rd.alpha * rd.jump * 2.4);
   const hedgePnl = sviArbPnl + jumpProtection;
 
-  // 3. FW Polytope Bundle with L2 Slippage & Legging Concavity
   const unitEdge = rd.arbEdgeBps / 1e4;
   const ratio = arbLots / Math.max(100, rd.optLot);
   const grossArb = arbLots * 22 * unitEdge;
@@ -1446,7 +1713,7 @@ function execSeatRound() {
   seatState.userEq.push(seatState.userEq[seatState.userEq.length - 1] + u.total);
   seatState.engEq.push(seatState.engEq[seatState.engEq.length - 1] + e.total);
   seatState.naiveEq.push(seatState.naiveEq[seatState.naiveEq.length - 1] + n.total);
-  seatState.logs.push({ round: seatState.round + 1, name: rd.name, u, e, n });
+  seatState.logs.push({ round: seatState.round + 1, name: rd.name, lesson: rd.lesson, u, e, n });
   seatState.round += 1;
   renderTab5();
 }
@@ -1478,8 +1745,7 @@ function initTab5() {
 function renderTab5() {
   const rIdx = seatState.round;
   const done = rIdx >= SEAT_ROUNDS.length;
-  const btnExec = document.getElementById('btn-seat-exec');
-  btnExec.disabled = done;
+  document.getElementById('btn-seat-exec').disabled = done;
 
   const uTot = seatState.userEq[seatState.userEq.length - 1];
   const eTot = seatState.engEq[seatState.engEq.length - 1];
@@ -1488,21 +1754,21 @@ function renderTab5() {
   let grade = 'IN PROGRESS';
   if (done) {
     const ratio = uTot / Math.max(1, eTot);
-    grade = ratio >= 0.88 ? 'S (Jane Street / Optiver Ready)' : (ratio >= 0.65 ? 'A (Desk Profitable)' : (uTot > 0 ? 'B (Positive Edge)' : 'C (Adverse Selected)'));
+    grade = ratio >= 0.88 ? 'S (Desk Lead Ready)' : (ratio >= 0.65 ? 'A (Desk Profitable)' : (uTot > 0 ? 'B (Positive Edge)' : 'C (Adverse Selected)'));
   }
 
   if (!done) {
     const rd = SEAT_ROUNDS[rIdx];
-    document.getElementById('seat-round-title').textContent = `ROUND ${rIdx + 1} / 8 — ${rd.name}`;
+    document.getElementById('seat-round-title').textContent = `DILEMMA ${rIdx + 1} / 8 — ${rd.name}`;
     document.getElementById('seat-round-desc').textContent = rd.desc;
   } else {
     document.getElementById('seat-round-title').textContent = `SESSION COMPLETE — FINAL SEAT GRADE: ${grade}`;
-    document.getElementById('seat-round-desc').textContent = `You finished ${fmtUSD(uTot)} vs Polysurface C++ Engine ${fmtUSD(eTot)} vs Naive Quoter ${fmtUSD(nTot)}.`;
+    document.getElementById('seat-round-desc').textContent = `Your Desk: ${fmtUSD(uTot)} vs Polysurface Engine: ${fmtUSD(eTot)} vs Naive Quoter: ${fmtUSD(nTot)}.`;
   }
 
   document.getElementById('seat-kpis').innerHTML = [
     ['Your Cumulative PnL', fmtUSD(uTot), uTot >= 0 ? 'pos' : 'neg'],
-    ['Polysurface C++ Engine', fmtUSD(eTot), 'cya'],
+    ['Polysurface Desk Engine', fmtUSD(eTot), 'cya'],
     ['Naive Symmetric Quoter', fmtUSD(nTot), nTot >= 0 ? 'pos' : 'neg'],
     ['Desk Grade', grade, done && uTot > 0 ? 'pos' : 'amb'],
   ].map(([l, v, c]) => `<div class="mini-stat"><div class="lbl">${l}</div><div class="val mono ${c}">${v}</div></div>`).join('');
@@ -1510,7 +1776,7 @@ function renderTab5() {
   document.getElementById('tbl-seat-log').innerHTML = seatState.logs.map(row => `
     <tr>
       <td class="mono">${row.round}</td>
-      <td>${row.name}</td>
+      <td><div style="font-weight:600">${row.name}</div><div class="subtitle" style="font-size:10.5px;white-space:normal;">${row.lesson}</div></td>
       <td class="mono ${row.u.total >= 0 ? 'pos' : 'neg'}">${fmtUSD(row.u.total)}</td>
       <td class="mono cya">${fmtUSD(row.e.total)}</td>
       <td class="mono ${row.n.total >= 0 ? 'pos' : 'neg'}">${fmtUSD(row.n.total)}</td>
@@ -1528,12 +1794,7 @@ function renderTab5() {
     drawAxes(ctx, w, h, pad, ymin, ymax, v => fmtUSD(v / 1000, 1) + 'k', [
       { frac: 0, text: 'Start' }, { frac: 0.5, text: 'Rd 4' }, { frac: 1, text: 'Rd 8' }
     ]);
-    const series = [
-      [seatState.userEq, '#10b981', 2.6],
-      [seatState.engEq, '#22d3ee', 2.1],
-      [seatState.naiveEq, '#f43f5e', 1.6],
-    ];
-    for (const [arr, col, lw] of series) {
+    for (const [arr, col, lw] of [[seatState.userEq, '#10b981', 2.6], [seatState.engEq, '#22d3ee', 2.1], [seatState.naiveEq, '#f43f5e', 1.6]]) {
       ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath();
       arr.forEach((v, i) => {
         const x = pad.l + (i / 8) * pw;

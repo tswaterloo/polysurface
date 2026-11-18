@@ -27,8 +27,10 @@ from polysurface.native import (
     run_lob_benchmark_native,
     svi_evaluate_grid_native,
 )
+from polysurface.risk_greeks import compute_desk_greeks_and_stress
 from polysurface.simulator import generate_90d_market_world
 from polysurface.svi_surface import (
+    SviSliceFit,
     calibrate_svi_surface,
     compute_physical_survival_esscher,
     price_event_contracts_from_svi,
@@ -183,11 +185,30 @@ def run_all() -> dict[str, object]:
             for kk, vv in v.items()
         }
 
-    # 5. Strict Zero-Leakage 90-Day (60d OOS) Walk-Forward Backtest
-    print("[5/5] Executing 90-day (60d OOS) strictly causal walk-forward ablation + live mainnet analysis...")
+    # 5. Strict Zero-Leakage 90-Day (60d OOS) Walk-Forward Backtest + Live Validation + Desk Greeks
+    print("[5/5] Executing 90-day (60d OOS) strictly causal walk-forward ablation + live mainnet & Greeks analysis...")
     day_states = generate_90d_market_world(n_days=90, seed=20261117)
     bt = run_walkforward_backtest(day_states, warmup_days=30, mm_events_per_day=800)
     live_validation = analyze_real_live_bundle()
+
+    # Anchor Event-Vol Desk Greeks & Stress Matrix on live Deribit 25DEC26 slice when available
+    desk_fit = fits[1]
+    if live_validation.get("available") and live_validation.get("deribit", {}).get("calibrated_slices"):
+        sl_list = live_validation["deribit"]["calibrated_slices"]
+        ref_sl = next((s for s in sl_list if s.get("expiry_code") == "25DEC26"), sl_list[-2 if len(sl_list) >= 2 else 0])
+        desk_fit = SviSliceFit(
+            T=float(ref_sl["T"]),
+            forward=float(ref_sl["forward"]),
+            discount_factor=1.0,
+            a=float(ref_sl["a"]),
+            b=float(ref_sl["b"]),
+            rho=float(ref_sl["rho"]),
+            m=float(ref_sl["m"]),
+            sigma=float(ref_sl["sigma"]),
+            min_durrleman_g=float(ref_sl["min_durrleman_g"]),
+            rmse_iv_bps=float(ref_sl["rmse_iv_bps"]),
+        )
+    desk_risk_greeks = compute_desk_greeks_and_stress(desk_fit, notional_per_leg=100_000.0, call_spread_width_pct=0.04)
 
     cum_series = {}
     dd_series = {}
@@ -257,6 +278,7 @@ def run_all() -> dict[str, object]:
             },
         },
         "mm_microstructure": mm_serial,
+        "desk_risk_greeks": desk_risk_greeks,
         "live_market_validation": live_validation,
         "walkforward_backtest": {
             "metrics": bt["metrics"],
