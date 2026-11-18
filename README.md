@@ -1,6 +1,6 @@
 # POLYSURFACE — Cross-Venue Options Vol Surface, Prediction-Market Polytopes & C++20 L3 Market Making
 
-**Institutional Cross-Market Volatility, Exotics Pricing & Microstructure Engine** combining live mainnet Deribit (`958` BTC options @ `$64,912.18`) × Kalshi (`KXBTCD`/`KXBTC`) × Polymarket CLOB order books with a zero-allocation `arm64` C++20 Intrusive L3 Limit Order Book (`47.1–47.8M msgs/sec`), Arbitrage-Free SVI + Breeden-Litzenberger digital pricing, Exotics SLV Vanna-Volga barrier modeling ($\hat{\lambda}_{\text{SLV}} = 0.613$), Pairwise/Away-Step Frank-Wolfe KL Bregman projection (`20.6x` faster than `SciPy SLSQP`), Event-Vol Desk Greeks & Stress Testing, and a zero-CDN 5-tab interactive cockpit + **Prop Desk Dilemma Seat** ([`docs/index.html`](docs/index.html) / [`dashboard/index.html`](dashboard/index.html)).
+**Institutional Cross-Market Volatility, Exotics Pricing & Microstructure Engine** combining live mainnet Deribit (`958` BTC options @ `$64,912.18`) × Kalshi (`KXBTCD`/`KXBTC`) × Polymarket CLOB order books with a zero-allocation `arm64` C++20 Intrusive L3 Limit Order Book (`44.0–44.8M msgs/sec`, `IOC`/`FOK`/single-probe hashing), Arbitrage-Free SVI + Breeden-Litzenberger digital pricing, Exotics SLV Vanna-Volga barrier modeling ($\hat{\lambda}_{\text{SLV}} = 0.613$), Pairwise/Away-Step Frank-Wolfe KL Bregman projection (`19.9x` faster than `SciPy SLSQP`), Event-Vol Desk Greeks & Stress Testing, and a zero-CDN 5-tab interactive cockpit + **Prop Desk Dilemma Seat** ([`docs/index.html`](docs/index.html) / [`dashboard/index.html`](dashboard/index.html)).
 
 > **Zero-Backend Interactive Cockpit:** Open [`docs/index.html`](docs/index.html) directly in any browser or run `make serve` (`http://localhost:8766`). On public GitHub (or Education Pro private), enable **Settings → Pages → `main` / `/docs`**.
 
@@ -46,16 +46,16 @@ Measured on live `25DEC26` Deribit SVI for a `3-Strike Binary Ladder` (`+$100k @
 
 ---
 
-## Verified C++20 Native Benchmarks (`arm64` Apple Silicon)
+## Verified C++20 Native Benchmarks (`arm64` Apple Silicon, Release LTO)
 
 Measured from [`artifacts/latest_results.json`](artifacts/latest_results.json) (`make all`) and standalone `./build/polysurface_bench` (`make bench`):
 
 | Kernel / Workload | Measured Latency | Throughput / Speedup | Architecture / Precision |
 | :--- | :--- | :--- | :--- |
-| **Intrusive L3 LOB 5M-Msg Replay** | `21.24 ns/msg` (`20.90 ns` bench) | **`47.08M msgs/sec`** (`47.84M` bench) | `32B OrderNode`, `2-lvl 64b CLZ/CTZ`, Knuth R map |
-| **L3 Op Latency (`p50 / p99`, `bench`)** | Add `7.8 / 15.6 ns`, Cancel `5.2 / 7.8 ns` | Modify `2.6 / 5.2 ns`, Match `7.8 / 15.6 ns` | Zero `malloc` hot path, CME qty FIFO rules |
-| **SVI + BL 200-Strike Grid** | `11.48 µs` (`29.45 µs` Python loop) | `57.4 ns/strike` native | Closed-form $g(k)$, BL density & skew corr. |
-| **Frank-Wolfe KL Bregman (`24×32`)** | `367.6 µs` vs `7,569.4 µs` (`SLSQP`) | **`20.59x` faster** than `SciPy SLSQP` | `0.0` abs KL diff (`<1e-14`), gap `<1e-8` (Std `6.9e-3`) |
+| **Intrusive L3 LOB 5M-Msg Replay** | `22.31 ns/msg` (`22.75 ns` bench) | **`44.83M msgs/sec`** (`43.95M` bench) | `32B OrderNode`, `2-lvl 64b CLZ/CTZ`, single-probe Knuth R, `IOC`/`FOK` |
+| **L3 Op Latency (`p50 / p99`, pipeline & bench)** | Add `10.4 / 23.4–26.1 ns`, Cancel `5.2 / 7.8 ns` | Modify `2.6 / 5.2 ns`, Match `10.4 / 20.9–23.4 ns` | Zero `malloc` hot path, atomic `FOK` depth check, CME qty FIFO |
+| **SVI + BL 200-Strike Grid** | `11.41 µs` native (`28.66 µs` Python loop) | `57.1 ns/strike` native | Hoisted surface params, closed-form $g(k)$, BL density & skew corr. |
+| **Frank-Wolfe KL Bregman (`24×32`)** | `379.8 µs` vs `7,541.9 µs` (`SLSQP`) | **`19.86x` faster** than `SciPy SLSQP` | Stack `FwScratch` `A_col`, zero-`log` `g=0` Newton, `<1e-14` KL parity |
 
 ---
 
@@ -65,21 +65,21 @@ Measured from [`artifacts/latest_results.json`](artifacts/latest_results.json) (
 
 | Strategy Sleeve / Naive Benchmark | 60d Ablation PnL | Ann. Sharpe | Sortino | Max Drawdown | Win Rate | Skewness |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Combined Desk Book (3 Sleeves)** | **`+$56,782.05`** | **`4.12`** | `8.43` | `$11,844.02` | `75.0%` | `+0.99` |
-| **Sleeve A: SVI + BL Skew Arb** | **`+$23,332.78`** | **`2.22`** | `3.62` | `$13,806.96` | `73.3%` | `+0.22` |
-| *Benchmark: Naive Flat-BS Digital* | `-$84,561.98` | `-4.33` | `-4.86` | `$100,860.14` | `15.0%` | `-1.32` |
+| **Combined Desk Book (3 Sleeves)** | **`+$62,109.64`** | **`4.63`** | `9.99` | `$11,845.10` | `75.0%` | `+1.09` |
+| **Sleeve A: SVI + BL Skew Arb** | **`+$28,859.99`** | **`2.86`** | `4.91` | `$12,875.76` | `75.0%` | `+0.32` |
+| *Benchmark: Naive Flat-BS Digital* | `-$84,564.56` | `-4.33` | `-4.86` | `$100,862.70` | `15.0%` | `-1.33` |
 | **Sleeve B: FW Polytope + L2 Sizer** | **`+$28,863.66`** | **`2.49`** | `5.08` | `$8,467.02` | `31.7%` | `+2.25` |
 | *Benchmark: Naive Pairwise Scanner* | `+$1,104.42` | `2.19` | `10.00` | `$0.00` | `5.0%` | `+7.33` |
 | *Benchmark: Naive Uncapped Top-of-Book* | `-$261,688.50` | `-3.24` | `-4.08` | `$261,688.50` | `8.3%` | `+0.74` |
-| **Sleeve C: GM + VPIN + QR + SVI MM** | **`+$4,585.60`** | **`3.94`** | `5.98` | `$2,017.47` | `70.0%` | `-0.67` |
+| **Sleeve C: GM + VPIN + QR + SVI MM** | **`+$4,385.99`** | **`3.68`** | `5.51` | `$2,011.39` | `70.0%` | `-0.68` |
 | *Benchmark: Naive Symmetric Mid MM* | `-$92,138.05` | `-39.26` | `-14.74` | `$92,138.05` | `1.7%` | `+0.57` |
 
 ---
 
-## Quickstart, Live Tape Recorder & Verification Suite (`21/21 OK`)
+## Quickstart, Live Tape Recorder & Verification Suite (`22/22 OK`)
 
 ```bash
-# Build C++20 engine & run all 21 invariant, calibration, Greeks, live-bundle & zero-leakage tests
+# Build C++20 engine (Release LTO) & run all 22 invariant, calibration, Greeks, live-bundle & zero-leakage tests
 make test
 
 # Run standalone C++20 native arm64 benchmark (5M LOB replay, 200-strike SVI, 24x32 FW)
@@ -95,8 +95,8 @@ make serve
 make fetch-live && make record-live INTERVAL=300
 ```
 
-### Verification Suite (`tests/`, `21/21 OK`)
-- [`tests/test_lob_invariants.py`](tests/test_lob_invariants.py): FIFO ordering, CME qty priority rules, post-only & uncrossed BBO checks, `120,000`-op arbitrary 64-bit ID conservation across Knuth R deletes, `sizeof(OrderNode) == 32`, and multi-million msg/sec throughput.
+### Verification Suite (`tests/`, `22/22 OK`)
+- [`tests/test_lob_invariants.py`](tests/test_lob_invariants.py): FIFO ordering, CME qty priority rules, `PostOnly` / `IOC` partial-fill / atomic `FOK` multi-level sweep & duplicate-ID fast-path checks, `120,000`-op arbitrary 64-bit ID conservation across Knuth R deletes, `sizeof(OrderNode) == 32`, and multi-million msg/sec throughput.
 - [`tests/test_svi_density.py`](tests/test_svi_density.py): Durrleman $g(k) \ge 0$ & calendar monotonicity, closed-form BL parity vs 2nd finite difference, $\int q_{\mathbb{Q}} dK = 1$, $\mathbb{E}^{\mathbb{Q}}[S_T] = F_T$, and digital skew sign physics.
 - [`tests/test_frank_wolfe_polytope.py`](tests/test_frank_wolfe_polytope.py): `<1e-6` KL parity vs `SciPy SLSQP`, separating-hyperplane all-state arbitrage, and concave L2 legging sizing.
 - [`tests/test_glosten_milgrom_mm.py`](tests/test_glosten_milgrom_mm.py): Exact Bayes posterior martingale invariance ($\mathbb{E}[\pi_{t+1}\mid\mathcal{F}_t]=\pi_t$), GM spread monotonicity, inventory skew, and C++20 L3 toxic-flow outperformance.

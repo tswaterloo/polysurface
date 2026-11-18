@@ -8,6 +8,9 @@ namespace polysurface {
 inline constexpr int32_t kMaxTicks = 16384; // 0 .. 16383 ticks (e.g. 0..10000 = $0.0000..$1.0000 in 1 bps)
 inline constexpr uint8_t kSideBid = 0;
 inline constexpr uint8_t kSideAsk = 1;
+inline constexpr uint16_t kFlagPostOnly = 1U << 0;
+inline constexpr uint16_t kFlagIOC      = 1U << 1;
+inline constexpr uint16_t kFlagFOK      = 1U << 2;
 
 struct alignas(32) OrderNode {
     uint64_t order_id;
@@ -187,8 +190,12 @@ private:
     }
 
     void map_insert(uint64_t order_id, int32_t node_idx) noexcept;
+    bool map_try_insert(uint64_t order_id, int32_t node_idx) noexcept;
     int32_t map_find(uint64_t order_id) const noexcept;
+    uint32_t map_find_slot(uint64_t order_id) const noexcept;
     void map_erase(uint64_t order_id) noexcept;
+    void map_erase_slot(uint32_t slot) noexcept;
+    bool has_crossing_liquidity(uint8_t side, int32_t price_tick, int32_t needed_qty) const noexcept;
 
     void set_bid_bit(int32_t tick) noexcept;
     void clear_bid_bit(int32_t tick) noexcept;

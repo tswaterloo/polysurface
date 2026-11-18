@@ -26,32 +26,92 @@ inline double kl_bernoulli_obj(
     return sum;
 }
 
+template <size_t Cap, typename T = double>
+struct FwScratch {
+    T stk[Cap];
+    std::vector<T> heap;
+    T* ptr;
+    explicit FwScratch(size_t n, T fill_val) {
+        if (n <= Cap) {
+            ptr = stk;
+        } else {
+            heap.resize(n);
+            ptr = heap.data();
+        }
+        std::fill(ptr, ptr + n, fill_val);
+    }
+    explicit FwScratch(size_t n) {
+        if (n <= Cap) {
+            ptr = stk;
+        } else {
+            heap.resize(n);
+            ptr = heap.data();
+        }
+    }
+    T* data() noexcept { return ptr; }
+    const T* data() const noexcept { return ptr; }
+    T& operator[](size_t i) noexcept { return ptr[i]; }
+    const T& operator[](size_t i) const noexcept { return ptr[i]; }
+};
+
+inline void transpose_row_to_col(
+    int32_t M,
+    int32_t S,
+    const double* A_row_major,
+    double* A_col
+) noexcept {
+    for (int32_t i = 0; i < M; ++i) {
+        const double* row = A_row_major + static_cast<size_t>(i) * static_cast<size_t>(S);
+        for (int32_t j = 0; j < S; ++j) {
+            A_col[static_cast<size_t>(j) * static_cast<size_t>(M) + static_cast<size_t>(i)] = row[j];
+        }
+    }
+}
+
 inline double kl_step_newton(
     int32_t M,
     const double* mu,
     const double* d,
+    const double* grad_at_0,
     const double* w_arr,
     const double* w_logit_q,
     double gamma_max
 ) noexcept {
     if (gamma_max <= 1e-15) return 0.0;
+    int32_t stack_nz[128];
+    std::vector<int32_t> heap_nz;
+    int32_t* nz = stack_nz;
+    if (M > 128) {
+        heap_nz.resize(static_cast<size_t>(M));
+        nz = heap_nz.data();
+    }
+    int32_t nnz = 0;
     double g_hi = gamma_max;
+    double d1_0 = 0.0;
+    double d2_0 = 0.0;
     for (int32_t i = 0; i < M; ++i) {
         const double di = d[i];
         if (di > 1e-15) {
+            nz[nnz++] = i;
             g_hi = std::min(g_hi, (1.0 - 1e-11 - mu[i]) / di);
         } else if (di < -1e-15) {
+            nz[nnz++] = i;
             g_hi = std::min(g_hi, (1e-11 - mu[i]) / di);
+        } else {
+            continue;
         }
+        const double mi = std::clamp(mu[i], 1e-12, 1.0 - 1e-12);
+        d1_0 += grad_at_0[i] * di;
+        d2_0 += (w_arr[i] / (mi * (1.0 - mi))) * di * di;
     }
-    if (g_hi <= 1e-15) return 0.0;
+    if (nnz == 0 || g_hi <= 1e-15 || d1_0 >= 0.0) return 0.0;
 
     auto eval_d1_d2 = [&](double g, double& d1, double& d2) noexcept {
         d1 = 0.0;
         d2 = 0.0;
-        for (int32_t i = 0; i < M; ++i) {
+        for (int32_t k = 0; k < nnz; ++k) {
+            const int32_t i = nz[k];
             const double di = d[i];
-            if (std::abs(di) < 1e-16) continue;
             const double wi = w_arr[i];
             const double mi = std::clamp(mu[i] + g * di, 1e-12, 1.0 - 1e-12);
             const double grad_i = wi * std::log(mi / (1.0 - mi)) - w_logit_q[i];
@@ -61,18 +121,16 @@ inline double kl_step_newton(
         }
     };
 
-    double d1_0 = 0.0, d2_0 = 0.0;
-    eval_d1_d2(0.0, d1_0, d2_0);
-    if (d1_0 >= 0.0) return 0.0;
-
-    // Fast Newton check: if pure quadratic step lands inside [0, g_hi], converge in 3-5 steps
-    double d1_hi = 0.0, d2_hi = 0.0;
-    eval_d1_d2(g_hi, d1_hi, d2_hi);
-    if (d1_hi <= 0.0) return g_hi;
+    const double g_quad = -d1_0 / std::max(1e-12, d2_0);
+    if (g_quad >= 0.85 * g_hi) {
+        double d1_hi = 0.0, d2_hi = 0.0;
+        eval_d1_d2(g_hi, d1_hi, d2_hi);
+        if (d1_hi <= 0.0) return g_hi;
+    }
 
     double lo = 0.0;
     double hi = g_hi;
-    double g = std::clamp(-d1_0 / std::max(1e-12, d2_0), 0.0, g_hi);
+    double g = std::clamp(g_quad, 0.0, g_hi);
 
     for (int it = 0; it < 10; ++it) {
         double d1 = 0.0, d2 = 0.0;
@@ -84,6 +142,11 @@ inline double kl_step_newton(
             hi = g;
         }
         const double g_new = g - d1 / std::max(1e-12, d2);
+        if (hi == g_hi && g_new >= g_hi) {
+            double d1_hi = 0.0, d2_hi = 0.0;
+            eval_d1_d2(g_hi, d1_hi, d2_hi);
+            if (d1_hi <= 0.0) return g_hi;
+        }
         g = (g_new > lo && g_new < hi) ? g_new : (0.5 * (lo + hi));
         if (hi - lo < 1e-12) break;
     }
@@ -116,10 +179,25 @@ inline double bidask_exact_line_search(
     double gamma_max
 ) noexcept {
     if (gamma_max <= 1e-15) return 0.0;
+    int32_t stack_nz[128];
+    std::vector<int32_t> heap_nz;
+    int32_t* nz = stack_nz;
+    if (M > 128) {
+        heap_nz.resize(static_cast<size_t>(M));
+        nz = heap_nz.data();
+    }
+    int32_t nnz = 0;
+    for (int32_t i = 0; i < M; ++i) {
+        if (std::abs(d[i]) > 1e-15) {
+            nz[nnz++] = i;
+        }
+    }
+    if (nnz == 0) return 0.0;
 
     auto deriv = [&](double g) noexcept {
         double drv = 0.0;
-        for (int32_t i = 0; i < M; ++i) {
+        for (int32_t k = 0; k < nnz; ++k) {
+            const int32_t i = nz[k];
             const double m = mu[i] + g * d[i];
             const double c = std::clamp(m, q_bid[i], q_ask[i]);
             drv += d[i] * (m - c);
@@ -176,13 +254,16 @@ FwKlResult solve_fw_kl_bregman(
     const int32_t M = n_contracts;
     const int32_t S = n_states;
 
-    std::vector<double> p(static_cast<size_t>(S), 1.0 / static_cast<double>(S));
-    std::vector<double> mu(static_cast<size_t>(M), 0.0);
-    std::vector<double> grad(static_cast<size_t>(M), 0.0);
-    std::vector<double> dir(static_cast<size_t>(M), 0.0);
-    std::vector<double> dir_fw(static_cast<size_t>(M), 0.0);
-    std::vector<double> w_arr(static_cast<size_t>(M), 1.0);
-    std::vector<double> w_logit_q(static_cast<size_t>(M), 0.0);
+    FwScratch<64 * 128> A_col(static_cast<size_t>(M) * static_cast<size_t>(S));
+    transpose_row_to_col(M, S, A_row_major, A_col.data());
+
+    FwScratch<128> p(static_cast<size_t>(S), 1.0 / static_cast<double>(S));
+    FwScratch<64> mu(static_cast<size_t>(M), 0.0);
+    FwScratch<64> grad(static_cast<size_t>(M), 0.0);
+    FwScratch<64> dir(static_cast<size_t>(M), 0.0);
+    FwScratch<64> dir_fw(static_cast<size_t>(M), 0.0);
+    FwScratch<64> w_arr(static_cast<size_t>(M), 1.0);
+    FwScratch<64> w_logit_q(static_cast<size_t>(M), 0.0);
 
     for (int32_t i = 0; i < M; ++i) {
         const double wi = weights ? weights[i] : 1.0;
@@ -191,11 +272,12 @@ FwKlResult solve_fw_kl_bregman(
         w_logit_q[static_cast<size_t>(i)] = wi * std::log(qi / (1.0 - qi));
     }
 
-    for (int32_t i = 0; i < M; ++i) {
-        double s = 0.0;
-        const double* row = A_row_major + i * S;
-        for (int32_t j = 0; j < S; ++j) s += row[j] * p[static_cast<size_t>(j)];
-        mu[static_cast<size_t>(i)] = s;
+    for (int32_t j = 0; j < S; ++j) {
+        const double pj = p[static_cast<size_t>(j)];
+        const double* col = A_col.data() + static_cast<size_t>(j) * static_cast<size_t>(M);
+        for (int32_t i = 0; i < M; ++i) {
+            mu[static_cast<size_t>(i)] += pj * col[i];
+        }
     }
 
     int32_t it = 0;
@@ -219,9 +301,10 @@ FwKlResult solve_fw_kl_bregman(
         double max_active_score = -std::numeric_limits<double>::infinity();
 
         for (int32_t j = 0; j < S; ++j) {
+            const double* col = A_col.data() + static_cast<size_t>(j) * static_cast<size_t>(M);
             double sc = 0.0;
             for (int32_t i = 0; i < M; ++i) {
-                sc += A_row_major[i * S + j] * grad[static_cast<size_t>(i)];
+                sc += col[i] * grad[static_cast<size_t>(i)];
             }
             if (sc < min_score) {
                 min_score = sc;
@@ -243,12 +326,13 @@ FwKlResult solve_fw_kl_bregman(
             break;
         }
 
+        const double* col_fw = A_col.data() + static_cast<size_t>(s_fw) * static_cast<size_t>(M);
         if (!use_away_step || s_away < 0 || s_away == s_fw) {
             // Standard Frank-Wolfe step
             for (int32_t i = 0; i < M; ++i) {
-                dir[static_cast<size_t>(i)] = A_row_major[i * S + s_fw] - mu[static_cast<size_t>(i)];
+                dir[static_cast<size_t>(i)] = col_fw[i] - mu[static_cast<size_t>(i)];
             }
-            const double gamma = kl_step_newton(M, mu.data(), dir.data(), w_arr.data(), w_logit_q.data(), 1.0);
+            const double gamma = kl_step_newton(M, mu.data(), dir.data(), grad.data(), w_arr.data(), w_logit_q.data(), 1.0);
             if (gamma <= 1e-15) break;
             const double om = 1.0 - gamma;
             for (int32_t j = 0; j < S; ++j) p[static_cast<size_t>(j)] *= om;
@@ -256,16 +340,13 @@ FwKlResult solve_fw_kl_bregman(
             for (int32_t i = 0; i < M; ++i) mu[static_cast<size_t>(i)] += gamma * dir[static_cast<size_t>(i)];
         } else {
             // Pairwise / Blended Away-Step Frank-Wolfe (Lacoste-Julien & Jaggi)
-            // Primary pairwise step: shift mass directly from worst active vertex s_away -> s_fw
             const double p_away = p[static_cast<size_t>(s_away)];
+            const double* col_away = A_col.data() + static_cast<size_t>(s_away) * static_cast<size_t>(M);
             for (int32_t i = 0; i < M; ++i) {
-                dir[static_cast<size_t>(i)] = A_row_major[i * S + s_fw] - A_row_major[i * S + s_away];
+                dir[static_cast<size_t>(i)] = col_fw[i] - col_away[i];
             }
-            const double gamma_pw = kl_step_newton(M, mu.data(), dir.data(), w_arr.data(), w_logit_q.data(), p_away);
+            const double gamma_pw = kl_step_newton(M, mu.data(), dir.data(), grad.data(), w_arr.data(), w_logit_q.data(), p_away);
 
-            // Check predicted descent from pairwise step; if blocked by tiny p_away drop-step < 1e-6,
-            // fall back cleanly to Away or FW step
-            const double pw_slope = (max_active_score - min_score);
             if (gamma_pw > 1e-9 || (gamma_pw >= p_away * 0.999 && p_away > 0.0)) {
                 p[static_cast<size_t>(s_away)] = std::max(0.0, p_away - gamma_pw);
                 if (p[static_cast<size_t>(s_away)] < 1e-13) {
@@ -278,20 +359,19 @@ FwKlResult solve_fw_kl_bregman(
             } else if ((max_active_score - dot_mu_grad) > fw_gap && p_away < 1.0 - 1e-12) {
                 const double g_max = p_away / (1.0 - p_away);
                 for (int32_t i = 0; i < M; ++i) {
-                    dir_fw[static_cast<size_t>(i)] = mu[static_cast<size_t>(i)] - A_row_major[i * S + s_away];
+                    dir_fw[static_cast<size_t>(i)] = mu[static_cast<size_t>(i)] - col_away[i];
                 }
-                const double g_aw = kl_step_newton(M, mu.data(), dir_fw.data(), w_arr.data(), w_logit_q.data(), g_max);
+                const double g_aw = kl_step_newton(M, mu.data(), dir_fw.data(), grad.data(), w_arr.data(), w_logit_q.data(), g_max);
                 if (g_aw <= 1e-15) break;
                 const double op = 1.0 + g_aw;
                 for (int32_t j = 0; j < S; ++j) p[static_cast<size_t>(j)] *= op;
                 p[static_cast<size_t>(s_away)] = std::max(0.0, p[static_cast<size_t>(s_away)] - g_aw);
                 for (int32_t i = 0; i < M; ++i) mu[static_cast<size_t>(i)] += g_aw * dir_fw[static_cast<size_t>(i)];
             } else {
-                (void)pw_slope;
                 for (int32_t i = 0; i < M; ++i) {
-                    dir_fw[static_cast<size_t>(i)] = A_row_major[i * S + s_fw] - mu[static_cast<size_t>(i)];
+                    dir_fw[static_cast<size_t>(i)] = col_fw[i] - mu[static_cast<size_t>(i)];
                 }
-                const double g_fw = kl_step_newton(M, mu.data(), dir_fw.data(), w_arr.data(), w_logit_q.data(), 1.0);
+                const double g_fw = kl_step_newton(M, mu.data(), dir_fw.data(), grad.data(), w_arr.data(), w_logit_q.data(), 1.0);
                 if (g_fw <= 1e-15) break;
                 const double om = 1.0 - g_fw;
                 for (int32_t j = 0; j < S; ++j) p[static_cast<size_t>(j)] *= om;
@@ -305,11 +385,12 @@ FwKlResult solve_fw_kl_bregman(
             for (int32_t j = 0; j < S; ++j) psum += p[static_cast<size_t>(j)];
             const double inv = (psum > 0.0) ? (1.0 / psum) : 1.0;
             for (int32_t j = 0; j < S; ++j) p[static_cast<size_t>(j)] *= inv;
-            for (int32_t i = 0; i < M; ++i) {
-                double s = 0.0;
-                const double* row = A_row_major + i * S;
-                for (int32_t j = 0; j < S; ++j) s += row[j] * p[static_cast<size_t>(j)];
-                mu[static_cast<size_t>(i)] = s;
+            std::fill(mu.data(), mu.data() + M, 0.0);
+            for (int32_t j = 0; j < S; ++j) {
+                const double pj = p[static_cast<size_t>(j)];
+                if (pj == 0.0) continue;
+                const double* col = A_col.data() + static_cast<size_t>(j) * static_cast<size_t>(M);
+                for (int32_t i = 0; i < M; ++i) mu[static_cast<size_t>(i)] += pj * col[i];
             }
         }
     }
@@ -323,11 +404,12 @@ FwKlResult solve_fw_kl_bregman(
     for (int32_t j = 0; j < S; ++j) {
         out_p[j] = p[static_cast<size_t>(j)] * inv_sum;
     }
-    for (int32_t i = 0; i < M; ++i) {
-        double s = 0.0;
-        const double* row = A_row_major + i * S;
-        for (int32_t j = 0; j < S; ++j) s += row[j] * out_p[j];
-        out_mu[i] = s;
+    std::fill(out_mu, out_mu + M, 0.0);
+    for (int32_t j = 0; j < S; ++j) {
+        const double pj = out_p[j];
+        if (pj == 0.0) continue;
+        const double* col = A_col.data() + static_cast<size_t>(j) * static_cast<size_t>(M);
+        for (int32_t i = 0; i < M; ++i) out_mu[i] += pj * col[i];
     }
 
     const auto t1 = std::chrono::steady_clock::now();
@@ -362,16 +444,20 @@ FwBidAskResult solve_fw_bidask_arb(
     const int32_t M = n_contracts;
     const int32_t S = n_states;
 
-    std::vector<double> p(static_cast<size_t>(S), 1.0 / static_cast<double>(S));
-    std::vector<double> mu(static_cast<size_t>(M), 0.0);
-    std::vector<double> grad(static_cast<size_t>(M), 0.0);
-    std::vector<double> dir(static_cast<size_t>(M), 0.0);
+    FwScratch<64 * 128> A_col(static_cast<size_t>(M) * static_cast<size_t>(S));
+    transpose_row_to_col(M, S, A_row_major, A_col.data());
 
-    for (int32_t i = 0; i < M; ++i) {
-        double s = 0.0;
-        const double* row = A_row_major + i * S;
-        for (int32_t j = 0; j < S; ++j) s += row[j] * p[static_cast<size_t>(j)];
-        mu[static_cast<size_t>(i)] = s;
+    FwScratch<128> p(static_cast<size_t>(S), 1.0 / static_cast<double>(S));
+    FwScratch<64> mu(static_cast<size_t>(M), 0.0);
+    FwScratch<64> grad(static_cast<size_t>(M), 0.0);
+    FwScratch<64> dir(static_cast<size_t>(M), 0.0);
+
+    for (int32_t j = 0; j < S; ++j) {
+        const double pj = p[static_cast<size_t>(j)];
+        const double* col = A_col.data() + static_cast<size_t>(j) * static_cast<size_t>(M);
+        for (int32_t i = 0; i < M; ++i) {
+            mu[static_cast<size_t>(i)] += pj * col[i];
+        }
     }
 
     int32_t it = 0;
@@ -391,9 +477,10 @@ FwBidAskResult solve_fw_bidask_arb(
         double max_active_sc = -std::numeric_limits<double>::infinity();
 
         for (int32_t j = 0; j < S; ++j) {
+            const double* col = A_col.data() + static_cast<size_t>(j) * static_cast<size_t>(M);
             double sc = 0.0;
             for (int32_t i = 0; i < M; ++i) {
-                sc += A_row_major[i * S + j] * grad[static_cast<size_t>(i)];
+                sc += col[i] * grad[static_cast<size_t>(i)];
             }
             if (sc < min_sc) {
                 min_sc = sc;
@@ -411,10 +498,12 @@ FwBidAskResult solve_fw_bidask_arb(
             break;
         }
 
+        const double* col_fw = A_col.data() + static_cast<size_t>(s_fw) * static_cast<size_t>(M);
         if (s_away >= 0 && s_away != s_fw) {
             const double p_away = p[static_cast<size_t>(s_away)];
+            const double* col_away = A_col.data() + static_cast<size_t>(s_away) * static_cast<size_t>(M);
             for (int32_t i = 0; i < M; ++i) {
-                dir[static_cast<size_t>(i)] = A_row_major[i * S + s_fw] - A_row_major[i * S + s_away];
+                dir[static_cast<size_t>(i)] = col_fw[i] - col_away[i];
             }
             const double g_pw = bidask_exact_line_search(M, mu.data(), dir.data(), q_bid, q_ask, p_away);
             if (g_pw > 1e-12 || g_pw >= p_away * 0.999) {
@@ -427,7 +516,7 @@ FwBidAskResult solve_fw_bidask_arb(
         }
 
         for (int32_t i = 0; i < M; ++i) {
-            dir[static_cast<size_t>(i)] = A_row_major[i * S + s_fw] - mu[static_cast<size_t>(i)];
+            dir[static_cast<size_t>(i)] = col_fw[i] - mu[static_cast<size_t>(i)];
         }
         const double g_fw = bidask_exact_line_search(M, mu.data(), dir.data(), q_bid, q_ask, 1.0);
         if (g_fw <= 1e-15) break;
@@ -445,15 +534,20 @@ FwBidAskResult solve_fw_bidask_arb(
     const double inv = (psum > 0.0) ? (1.0 / psum) : (1.0 / static_cast<double>(S));
     for (int32_t j = 0; j < S; ++j) out_p[j] = p[static_cast<size_t>(j)] * inv;
 
+    std::fill(out_mu, out_mu + M, 0.0);
+    for (int32_t j = 0; j < S; ++j) {
+        const double pj = out_p[j];
+        if (pj == 0.0) continue;
+        const double* col = A_col.data() + static_cast<size_t>(j) * static_cast<size_t>(M);
+        for (int32_t i = 0; i < M; ++i) out_mu[i] += pj * col[i];
+    }
+
     double l2_viol = 0.0;
     double gross_cost = 0.0;
     double norm_scale = 0.0;
 
     for (int32_t i = 0; i < M; ++i) {
-        double s = 0.0;
-        const double* row = A_row_major + i * S;
-        for (int32_t j = 0; j < S; ++j) s += row[j] * out_p[j];
-        out_mu[i] = s;
+        const double s = out_mu[i];
         const double c = std::clamp(s, q_bid[i], q_ask[i]);
         const double d_i = s - c;
         out_delta[i] = d_i;
@@ -478,9 +572,10 @@ FwBidAskResult solve_fw_bidask_arb(
     double min_pay = std::numeric_limits<double>::infinity();
     double avg_pay = 0.0;
     for (int32_t j = 0; j < S; ++j) {
+        const double* col = A_col.data() + static_cast<size_t>(j) * static_cast<size_t>(M);
         double payoff = 0.0;
         for (int32_t i = 0; i < M; ++i) {
-            payoff += out_delta[i] * A_row_major[i * S + j];
+            payoff += out_delta[i] * col[i];
         }
         const double net_state_pi = payoff - gross_cost;
         out_state_payout[j] = net_state_pi;

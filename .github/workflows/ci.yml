@@ -21,7 +21,7 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y cmake g++
           python -m pip install --upgrade pip numpy scipy
-      - name: Build C++20 Engine & Run 21-Test Verification Suite
+      - name: Build C++20 Engine & Run 22-Test Verification Suite
         run: make test
       - name: Run C++20 Native Benchmark
         run: make bench

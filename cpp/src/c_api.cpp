@@ -34,7 +34,9 @@ int32_t ps_lob_add_limit(
 ) {
     if (!handle) return -1;
     auto* book = static_cast<polysurface::L3OrderBook*>(handle);
-    const auto res = book->add_limit(order_id, side, price_tick, qty, ts_ns, post_only != 0, 0);
+    const bool po = (post_only & 1U) != 0U;
+    const uint16_t fl = static_cast<uint16_t>(post_only);
+    const auto res = book->add_limit(order_id, side, price_tick, qty, ts_ns, po, fl);
     if (out_filled_qty) *out_filled_qty = res.filled_qty;
     if (out_resting_qty) *out_resting_qty = res.resting_qty;
     if (out_fill_notional) *out_fill_notional = res.fill_notional_ticks;

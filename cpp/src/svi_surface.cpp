@@ -85,16 +85,75 @@ void evaluate_svi_grid(
     double* out_bl_survival,
     double* out_bl_density
 ) noexcept {
+    if (n_strikes <= 0 || !strikes) return;
+    if (forward <= 0.0 || params.T <= 0.0) {
+        for (int32_t i = 0; i < n_strikes; ++i) {
+            if (out_total_var) out_total_var[i] = 0.0;
+            if (out_iv) out_iv[i] = 0.0;
+            if (out_g) out_g[i] = 0.0;
+            if (out_call) out_call[i] = 0.0;
+            if (out_bs_digital) out_bs_digital[i] = 0.0;
+            if (out_skew_corr) out_skew_corr[i] = 0.0;
+            if (out_bl_survival) out_bl_survival[i] = 0.0;
+            if (out_bl_density) out_bl_density[i] = 0.0;
+        }
+        return;
+    }
+
+    const double inv_T = 1.0 / params.T;
+    const double s2 = params.sigma * params.sigma;
+    const double a = params.a;
+    const double b = params.b;
+    const double rho = params.rho;
+    const double m = params.m;
+
     for (int32_t i = 0; i < n_strikes; ++i) {
-        const SviEvalSlice s = evaluate_svi_point(params, forward, strikes[i], discount_factor);
-        if (out_total_var) out_total_var[i] = s.total_variance;
-        if (out_iv) out_iv[i] = s.implied_vol;
-        if (out_g) out_g[i] = s.durrleman_g;
-        if (out_call) out_call[i] = s.bs_call_undisc;
-        if (out_bs_digital) out_bs_digital[i] = s.bs_flat_digital;
-        if (out_skew_corr) out_skew_corr[i] = s.skew_correction;
-        if (out_bl_survival) out_bl_survival[i] = s.bl_survival_prob;
-        if (out_bl_density) out_bl_density[i] = s.bl_density;
+        const double strike = strikes[i];
+        if (strike <= 0.0) {
+            if (out_total_var) out_total_var[i] = 0.0;
+            if (out_iv) out_iv[i] = 0.0;
+            if (out_g) out_g[i] = 0.0;
+            if (out_call) out_call[i] = 0.0;
+            if (out_bs_digital) out_bs_digital[i] = 0.0;
+            if (out_skew_corr) out_skew_corr[i] = 0.0;
+            if (out_bl_survival) out_bl_survival[i] = 0.0;
+            if (out_bl_density) out_bl_density[i] = 0.0;
+            continue;
+        }
+
+        const double k = std::log(strike / forward);
+        const double dx = k - m;
+        const double root = std::sqrt(dx * dx + s2);
+        const double inv_root = 1.0 / root;
+
+        const double w = std::max(1e-8, a + b * (rho * dx + root));
+        const double dw = b * (rho + dx * inv_root);
+        const double d2w = b * s2 * inv_root * inv_root * inv_root;
+
+        const double sqrt_w = std::sqrt(w);
+        const double inv_sqrt_w = 1.0 / sqrt_w;
+        const double d1 = (-k * inv_sqrt_w) + 0.5 * sqrt_w;
+        const double d2 = d1 - sqrt_w;
+
+        const double nd1 = norm_cdf(d1);
+        const double nd2 = norm_cdf(d2);
+        const double phi_d2 = norm_pdf(d2);
+
+        const double term1 = 1.0 - (k * dw) / (2.0 * w);
+        const double g = term1 * term1 - 0.25 * dw * dw * (1.0 / w + 0.25) + 0.5 * d2w;
+
+        const double skew_corr = -(phi_d2 * dw) / (2.0 * sqrt_w);
+        const double survival = std::clamp(nd2 + skew_corr, 0.0, 1.0);
+        const double density = std::max(0.0, (phi_d2 / (strike * sqrt_w)) * g);
+
+        if (out_total_var) out_total_var[i] = w;
+        if (out_iv) out_iv[i] = std::sqrt(w * inv_T);
+        if (out_g) out_g[i] = g;
+        if (out_call) out_call[i] = discount_factor * (forward * nd1 - strike * nd2);
+        if (out_bs_digital) out_bs_digital[i] = nd2;
+        if (out_skew_corr) out_skew_corr[i] = skew_corr;
+        if (out_bl_survival) out_bl_survival[i] = survival;
+        if (out_bl_density) out_bl_density[i] = density;
     }
 }
 

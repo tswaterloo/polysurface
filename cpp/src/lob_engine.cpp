@@ -4,6 +4,7 @@
 #include <bit>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #ifdef __APPLE__
 #include <pthread/qos.h>
@@ -103,19 +104,15 @@ void L3OrderBook::reset() noexcept {
     std::memset(ask_l0_, 0, sizeof(ask_l0_));
     std::memset(ask_l1_, 0, sizeof(ask_l1_));
 
-    for (int32_t i = 0; i < kMaxTicks; ++i) {
-        bid_levels_[i] = PriceLevel{0, -1, -1, 0, 0};
-        ask_levels_[i] = PriceLevel{0, -1, -1, 0, 0};
-    }
+    std::fill(bid_levels_.begin(), bid_levels_.end(), PriceLevel{0, -1, -1, 0, 0});
+    std::fill(ask_levels_.begin(), ask_levels_.end(), PriceLevel{0, -1, -1, 0, 0});
 
     for (int32_t i = 0; i < max_orders_; ++i) {
         pool_[i] = OrderNode{0ULL, 0, 0, -1, (i + 1 < max_orders_ ? i + 1 : -1), 0U, 0, 0, 0};
     }
     free_head_ = 0;
 
-    for (uint32_t i = 0; i < map_cap_; ++i) {
-        id_map_[i] = IdSlot{0ULL, -1, 0U};
-    }
+    std::fill(id_map_.begin(), id_map_.end(), IdSlot{0ULL, -1, 0U});
 }
 
 void L3OrderBook::map_insert(uint64_t order_id, int32_t node_idx) noexcept {
@@ -125,6 +122,19 @@ void L3OrderBook::map_insert(uint64_t order_id, int32_t node_idx) noexcept {
     }
     id_map_[idx].order_id = order_id;
     id_map_[idx].node_idx = node_idx;
+}
+
+bool L3OrderBook::map_try_insert(uint64_t order_id, int32_t node_idx) noexcept {
+    uint32_t idx = hash_id(order_id);
+    while (id_map_[idx].node_idx != -1) {
+        if (id_map_[idx].order_id == order_id) {
+            return false;
+        }
+        idx = (idx + 1U) & map_mask_;
+    }
+    id_map_[idx].order_id = order_id;
+    id_map_[idx].node_idx = node_idx;
+    return true;
 }
 
 int32_t L3OrderBook::map_find(uint64_t order_id) const noexcept {
@@ -138,15 +148,19 @@ int32_t L3OrderBook::map_find(uint64_t order_id) const noexcept {
     return -1;
 }
 
-void L3OrderBook::map_erase(uint64_t order_id) noexcept {
-    uint32_t i = hash_id(order_id);
-    while (id_map_[i].node_idx != -1) {
-        if (id_map_[i].order_id == order_id) {
-            break;
+uint32_t L3OrderBook::map_find_slot(uint64_t order_id) const noexcept {
+    uint32_t idx = hash_id(order_id);
+    while (id_map_[idx].node_idx != -1) {
+        if (id_map_[idx].order_id == order_id) {
+            return idx;
         }
-        i = (i + 1U) & map_mask_;
+        idx = (idx + 1U) & map_mask_;
     }
-    if (id_map_[i].node_idx == -1) {
+    return UINT32_MAX;
+}
+
+void L3OrderBook::map_erase_slot(uint32_t i) noexcept {
+    if (i >= map_cap_ || id_map_[i].node_idx == -1) {
         return;
     }
 
@@ -162,6 +176,88 @@ void L3OrderBook::map_erase(uint64_t order_id) noexcept {
         }
         j = (j + 1U) & map_mask_;
     }
+}
+
+void L3OrderBook::map_erase(uint64_t order_id) noexcept {
+    map_erase_slot(map_find_slot(order_id));
+}
+
+bool L3OrderBook::has_crossing_liquidity(uint8_t side, int32_t price_tick, int32_t needed_qty) const noexcept {
+    if (needed_qty <= 0) return true;
+    int64_t avail = 0;
+    if (side == kSideBid) {
+        if (best_ask_tick_ > price_tick || best_ask_tick_ >= kMaxTicks) return false;
+        int32_t w = best_ask_tick_ >> 6;
+        uint64_t mask = ask_l1_[w] & (~0ULL << (best_ask_tick_ & 63));
+        while (avail < needed_qty) {
+            if (mask != 0ULL) {
+                const int32_t bit = std::countr_zero(mask);
+                const int32_t t = (w << 6) | bit;
+                if (t > price_tick) return false;
+                avail += ask_levels_[t].total_qty;
+                if (avail >= needed_qty) return true;
+                mask &= (mask - 1ULL);
+            } else {
+                int32_t found_w = -1;
+                const int32_t g_start = w >> 6;
+                const int32_t sub_start = w & 63;
+                if (sub_start < 63) {
+                    const uint64_t m0 = ask_l0_[g_start] & (~0ULL << (sub_start + 1));
+                    if (m0 != 0ULL) {
+                        found_w = (g_start << 6) | std::countr_zero(m0);
+                    }
+                }
+                if (found_w < 0) {
+                    for (int g = g_start + 1; g < 4; ++g) {
+                        if (ask_l0_[g] != 0ULL) {
+                            found_w = (g << 6) | std::countr_zero(ask_l0_[g]);
+                            break;
+                        }
+                    }
+                }
+                if (found_w < 0 || (found_w << 6) > price_tick) return false;
+                w = found_w;
+                mask = ask_l1_[w];
+            }
+        }
+        return true;
+    }
+
+    if (best_bid_tick_ < price_tick || best_bid_tick_ < 0) return false;
+    int32_t w = best_bid_tick_ >> 6;
+    uint64_t mask = bid_l1_[w] & (~0ULL >> (63 - (best_bid_tick_ & 63)));
+    while (avail < needed_qty) {
+        if (mask != 0ULL) {
+            const int32_t bit = 63 - std::countl_zero(mask);
+            const int32_t t = (w << 6) | bit;
+            if (t < price_tick) return false;
+            avail += bid_levels_[t].total_qty;
+            if (avail >= needed_qty) return true;
+            mask &= ~(1ULL << bit);
+        } else {
+            int32_t found_w = -1;
+            const int32_t g_start = w >> 6;
+            const int32_t sub_start = w & 63;
+            if (sub_start > 0) {
+                const uint64_t m0 = bid_l0_[g_start] & ((1ULL << sub_start) - 1ULL);
+                if (m0 != 0ULL) {
+                    found_w = (g_start << 6) | (63 - std::countl_zero(m0));
+                }
+            }
+            if (found_w < 0) {
+                for (int g = g_start - 1; g >= 0; --g) {
+                    if (bid_l0_[g] != 0ULL) {
+                        found_w = (g << 6) | (63 - std::countl_zero(bid_l0_[g]));
+                        break;
+                    }
+                }
+            }
+            if (found_w < 0 || ((found_w << 6) | 63) < price_tick) return false;
+            w = found_w;
+            mask = bid_l1_[w];
+        }
+    }
+    return true;
 }
 
 void L3OrderBook::set_bid_bit(int32_t tick) noexcept {
@@ -278,21 +374,86 @@ AddResult L3OrderBook::add_limit(
     uint16_t flags
 ) noexcept {
     AddResult res{0, 0, 0, 0, 0};
-    if (qty <= 0 || price_tick < 0 || price_tick >= kMaxTicks || side > kSideAsk) {
-        res.rejected = 1;
-        return res;
-    }
-    if (map_find(order_id) >= 0) {
+    const bool is_post_only = post_only || ((flags & kFlagPostOnly) != 0U);
+    const bool is_ioc = (flags & kFlagIOC) != 0U;
+    const bool is_fok = (flags & kFlagFOK) != 0U;
+
+    if (qty <= 0 || price_tick < 0 || price_tick >= kMaxTicks || side > kSideAsk ||
+        (is_post_only && (is_ioc || is_fok))) {
         res.rejected = 1;
         return res;
     }
 
-    if (post_only) {
-        if ((side == kSideBid && price_tick >= best_ask_tick_) ||
-            (side == kSideAsk && price_tick <= best_bid_tick_)) {
+    const bool crosses = (side == kSideBid)
+        ? (price_tick >= best_ask_tick_)
+        : (price_tick <= best_bid_tick_);
+
+    if (!crosses) {
+        if (is_fok) {
             res.rejected = 1;
             return res;
         }
+        if (is_ioc) {
+            return res;
+        }
+
+        // Non-crossing GTC / PostOnly resting fast path: single hash probe
+        const int32_t idx = free_head_;
+        if (idx < 0 || !map_try_insert(order_id, idx)) {
+            res.rejected = 1;
+            return res;
+        }
+        free_head_ = pool_[idx].next_idx;
+
+        OrderNode& node = pool_[idx];
+        node.order_id = order_id;
+        node.qty = qty;
+        node.price_tick = price_tick;
+        node.prev_idx = -1;
+        node.next_idx = -1;
+        node.ts_ns_low = ts_ns;
+        node.side = side;
+        node.active = 1;
+        node.flags = flags;
+
+        if (side == kSideBid) {
+            PriceLevel& lvl = bid_levels_[price_tick];
+            if (lvl.order_count == 0) {
+                set_bid_bit(price_tick);
+                if (price_tick > best_bid_tick_) {
+                    best_bid_tick_ = price_tick;
+                }
+            }
+            append_to_level(lvl, idx);
+            total_bid_qty_ += qty;
+        } else {
+            PriceLevel& lvl = ask_levels_[price_tick];
+            if (lvl.order_count == 0) {
+                set_ask_bit(price_tick);
+                if (price_tick < best_ask_tick_) {
+                    best_ask_tick_ = price_tick;
+                }
+            }
+            append_to_level(lvl, idx);
+            total_ask_qty_ += qty;
+        }
+
+        live_orders_ += 1;
+        res.resting_qty = qty;
+        return res;
+    }
+
+    if (is_post_only) {
+        res.rejected = 1;
+        return res;
+    }
+    if ((!(is_ioc || is_fok) || order_id != 0ULL) && map_find_slot(order_id) != UINT32_MAX) {
+        res.rejected = 1;
+        return res;
+    }
+    if (is_fok && !has_crossing_liquidity(side, price_tick, qty)) {
+        res.rejected = 1;
+        return res;
     }
 
     int32_t remaining = qty;
@@ -369,7 +530,7 @@ AddResult L3OrderBook::add_limit(
         }
     }
 
-    if (remaining > 0) {
+    if (remaining > 0 && !is_ioc && !is_fok) {
         const int32_t idx = alloc_node();
         if (idx < 0) {
             res.rejected = 1;
@@ -417,8 +578,9 @@ AddResult L3OrderBook::add_limit(
 }
 
 bool L3OrderBook::cancel(uint64_t order_id) noexcept {
-    const int32_t idx = map_find(order_id);
-    if (idx < 0) return false;
+    const uint32_t slot = map_find_slot(order_id);
+    if (slot == UINT32_MAX) return false;
+    const int32_t idx = id_map_[slot].node_idx;
 
     const OrderNode& node = pool_[idx];
     const int32_t tick = node.price_tick;
@@ -447,7 +609,7 @@ bool L3OrderBook::cancel(uint64_t order_id) noexcept {
         }
     }
 
-    map_erase(order_id);
+    map_erase_slot(slot);
     live_orders_ -= 1;
     free_node(idx);
     return true;

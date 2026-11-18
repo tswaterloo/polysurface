@@ -152,11 +152,14 @@ class NativeL3OrderBook:
         qty: int,
         ts_ns: int = 0,
         post_only: bool = False,
+        ioc: bool = False,
+        fok: bool = False,
     ) -> dict[str, int | bool]:
         filled = _I32()
         resting = _I32()
         notional = _I64()
         rejected = _U8()
+        tif_flags = (1 if post_only else 0) | (2 if ioc else 0) | (4 if fok else 0)
         trades = _LIB.ps_lob_add_limit(
             self._handle,
             int(order_id),
@@ -164,7 +167,7 @@ class NativeL3OrderBook:
             int(price_tick),
             int(qty),
             int(ts_ns),
-            1 if post_only else 0,
+            int(tif_flags),
             ctypes.byref(filled),
             ctypes.byref(resting),
             ctypes.byref(notional),

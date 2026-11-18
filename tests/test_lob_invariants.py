@@ -105,6 +105,42 @@ class TestLobInvariants(unittest.TestCase):
         self.assertTrue(np.all(np.diff(snap["bid_ticks"]) < 0))
         self.assertTrue(np.all(np.diff(snap["ask_ticks"]) > 0))
 
+    def test_ioc_and_fok_execution_semantics(self) -> None:
+        book = NativeL3OrderBook(max_orders=4096)
+        # Resting asks: 30 @ 5000, 40 @ 5002
+        book.add_limit(1, side=1, price_tick=5000, qty=30)
+        book.add_limit(2, side=1, price_tick=5002, qty=40)
+
+        # 1. IOC partial fill: lifts 30 @ 5000 and cancels remaining 20 without touching 5002 or resting
+        res_ioc = book.add_limit(3, side=0, price_tick=5000, qty=50, ioc=True)
+        self.assertFalse(res_ioc["rejected"])
+        self.assertEqual(res_ioc["filled_qty"], 30)
+        self.assertEqual(res_ioc["resting_qty"], 0)
+        self.assertFalse(book.queue_position(3)["found"])
+        bbo = book.bbo()
+        self.assertEqual(bbo["best_ask"], 5002)
+        self.assertEqual(bbo["best_ask_qty"], 40)
+
+        # 2. FOK insufficient liquidity: rejects atomically with zero book mutation
+        res_fok_fail = book.add_limit(4, side=0, price_tick=5005, qty=60, fok=True)
+        self.assertTrue(res_fok_fail["rejected"])
+        self.assertEqual(res_fok_fail["filled_qty"], 0)
+        self.assertEqual(book.bbo()["best_ask_qty"], 40)
+
+        # 3. FOK sufficient multi-level liquidity: fills across levels and clears completely
+        book.add_limit(5, side=1, price_tick=5004, qty=25)
+        res_fok_ok = book.add_limit(6, side=0, price_tick=5005, qty=65, fok=True)
+        self.assertFalse(res_fok_ok["rejected"])
+        self.assertEqual(res_fok_ok["filled_qty"], 65)
+        self.assertEqual(res_fok_ok["resting_qty"], 0)
+        self.assertEqual(book.bbo()["live_orders"], 0)
+
+        # 4. Duplicate order ID on non-crossing resting fast path must reject cleanly
+        book.add_limit(100, side=0, price_tick=4990, qty=10)
+        dup = book.add_limit(100, side=0, price_tick=4985, qty=10)
+        self.assertTrue(dup["rejected"])
+        self.assertEqual(book.bbo()["live_orders"], 1)
+
     def test_native_throughput_and_node_size(self) -> None:
         # Take peak across 3 warm runs; use 5M msgs/sec CI-safe floor against shared-VM / thermal preemption
         runs = [run_lob_benchmark_native(num_messages=1_500_000, seed=777 + i) for i in range(3)]
