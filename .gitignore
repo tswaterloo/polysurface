@@ -9,3 +9,5 @@ __pycache__/
 *.swo
 artifacts/*_live_*.json
 artifacts/*_live_*.csv
+artifacts/live_tape.jsonl
+!artifacts/real_live_bundle.json

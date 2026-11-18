@@ -1,6 +1,7 @@
 # POLYSURFACE Career & Recruiting Kit (Tanush Shah)
 
-All metrics below are verified verbatim from [`artifacts/latest_results.json`](../artifacts/latest_results.json) (`make all`) and `./build/polysurface_bench` (`make bench`).
+- **GitHub Repo:** `https://github.com/tswaterloo/polysurface` *(set Visibility → Public on GitHub to enable GitHub Pages at `https://tswaterloo.github.io/polysurface/`)*
+- All metrics below are verified verbatim from [`artifacts/latest_results.json`](../artifacts/latest_results.json) (`make all`) and `./build/polysurface_bench` (`make bench`).
 
 ---
 
