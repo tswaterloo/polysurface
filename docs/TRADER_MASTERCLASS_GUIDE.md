@@ -1,73 +1,179 @@
-# POLYSURFACE Trader Masterclass & Technical Interview Guide (Written for Tanush)
+# Polysurface: Interview Notes & Market Mechanics
 
-Every component in `Polysurface` bridges **mathematical derivatives pricing**, **real cross-venue execution friction**, and **low-latency systems engineering**. Master the five core trading theses below — interviewers at Optiver, Jane Street, SIG, Citadel Securities, Five Rings, HRT, Jump, Wintermute, and Kalshi care far more about whether you understand *why a backtest breaks in live markets* than whether you can recite formulas.
-
----
-
-## 1. Thesis 1 — The "Phantom Arb Autopsy" (Jensen Concavity, Variance Clocks & Inverse Call Spreads)
-
-Most retail/student prediction-market bots compare Deribit implied probabilities against Kalshi/Polymarket quotes and claim "+250 bps free arbitrage." Here is the **live mainnet autopsy** captured at `2026-11-17T23:31:56Z` on `KXBTCD-26NOV1817-T64499.99` (`BTC >= $64,500` on Nov 18 at `22:00 UTC`, trading `61.0¢ / 62.0¢`, `200 bps` Kalshi quadratic taker fee):
-
-1. **Mistake #1 — Interpolating Survival Probabilities Across Calendar Time (Jensen Bias = `+273.6 bps`):**
-   - Deribit lists `18NOV26` (`0.35d` remaining, `36.86%` ATM IV overnight Asia) and `19NOV26` (`1.35d` remaining, `45.51%` IV).
-   - A naive script computes $Q_{\text{18}} = 73.3\%$ and $Q_{\text{19}} = 62.0\%$, blends them linearly by calendar time ($w_t = 0.583$), and outputs **`66.70%`** $\implies$ fake **`+270.1 bps` `BUY_YES`**!
-   - Why is that mathematically invalid? Digital survival $P(S_T > K) = \Phi(d_2(w))$ is **strictly nonlinear/concave in total variance $w = \sigma^2 T$**. Blending $P$-space convexly averages endpoints instead of interpolating the heat equation in $w$-space!
-2. **Mistake #2 — Ignoring BTC's Intraday Diurnal Variance Clock $\theta(t)$:**
-   - Integrating `721` real hourly returns on Deribit `BTC-PERPETUAL` proves **`15:00 UTC` (NYSE / IBIT open) carries `3.16x` the average hourly variance**, vs **`0.23x`** at `19:00 UTC` and quiet Asia hours (`46.0%` of daily variance concentrates inside `13:00–21:00 UTC`).
-   - Interpolating SVI total variance parameters $(a, b, \rho, m, \sigma)$ in **empirical variance-time $\theta(t)$** moves fair value from `66.70%` $\to$ **`63.96%`**. Subtracting Kalshi's exact taker fee $\lceil 0.07 \cdot C \cdot P(1-P) \rceil = 2.0\text{¢}$ leaves **`-3.5 bps`** — **zero taker edge!**
-3. **Mistake #3 — Ignoring Deribit's Coin-Margined Call Spread Payoff, Strike Pin Width & Expiry Clock Mismatch:**
-   - On Deribit, a call `C(K)` pays $\max(S_T - K, 0) / S_T$ BTC. Valued in USD at settlement $S_T$, `1` Deribit call pays identically $\max(S_T - K, 0)$ USD! Buying $\frac{1}{K_2 - K_1}$ units of `C(64000)` and shorting `C(65000)` on `19NOV26` reproduces $(S_T - 64000)^+ - (S_T - 65000)^+$ per `$1,000` notional, hedged upfront into USD via spot/perp.
-   - Crossing actual live `19NOV26` two-sided quotes (plus Deribit's `3 bps` capped fee) gives **`51.3¢ bid / 72.0¢ ask`**, while strict `[64500, 65000]` sub-replication bids `41.5¢` and `[64000, 64500]` super-replication asks `88.3¢`, with a **`$1,000` pin width** and **`10.0h` expiry clock gap** vs `22:00 UTC`. Result across all matched contracts: **`0` riskless locked arbs (`-1,272 bps`)**.
+These notes cover the mathematical models, market microstructure details, and execution considerations behind Polysurface, structured around common quant trading interview questions.
 
 ---
 
-## 2. Thesis 2 — Exotics Barrier Surface: SLV Vanna-Volga ($\hat{\lambda}_{\text{SLV}} = 0.613$) & BGK Continuity
+## 1. Cross-Venue Binary Pricing & The Phantom Arbitrage
 
-1. **European Digital Put vs American One-Touch Dip Barrier:**
-   Polymarket `"Will Bitcoin dip to $B"` pays `$1` if $\min_{0 \le t \le T} S_t \le B$ at **1-minute Binance `BTCUSDT` lows** (American one-touch), NOT European $S_T \le B$. Under the reflection principle (zero drift), $P(\min S_t \le B) \approx 2.5\times\text{–}4.9\times$ the Deribit European BL put probability.
-2. **Discrete Candle Correction (Broadie-Glasserman-Kou 1997):**
-   Because Polymarket samples discrete 1-minute lows ($\Delta t = \frac{1}{365 \times 1440}$), spot can briefly breach $B$ intra-minute without closing below it, tightening the effective barrier slightly outward:
-   $$B_{\text{eff}} = B \exp\left(-0.5826\,\sigma\,\sqrt{\Delta t}\right)$$
-3. **Why Neither Flat ATM Vol Nor Full Wing Vol Works — Calibrating $\hat{\lambda}_{\text{SLV}}$:**
-   - Using flat ATM Deribit vol (`38.4%` on `25DEC26`, `40.6%` on `27NOV26`) misses downside fat tails (`Dec $45k`: `0.7¢` model vs `7.3¢` market; curve RMSE = **`660.4 bps`**).
-   - Plugging full SVI wing vol (`65.1%` at `$45k`) *overprices* one-touch touches (`12.6¢`, RMSE = **`448.8 bps`**) because deterministic Local Vol assumes spot hits `65%` vol everywhere along the path, whereas Stochastic Vol (Heston/SABR) exhibits vol-of-vol/vanna dampening.
-   - Calibrating the **Stochastic-Local-Volatility (SLV) Vanna-Volga mix** $P_{\text{SLV}} = (1-\lambda) P_{\text{Flat}} + \lambda P_{\text{Wing}}$ yields **$\hat{\lambda}_{\text{SLV}} = 0.613$** — matching institutional FX/crypto exotics books (`0.55–0.65`) and cutting **Leave-One-Out OOS RMSE from `660.4 bps` $\to$ `267.3 bps` (`215.2 bps` in-sample)**!
-4. **Joint `7×17` Stopping-Time Barrier-Calendar Polytope:**
-   Pathwise, $\min_{t \le T_{\text{Dec}}} S_t \le \min_{t \le T_{\text{Nov}}} S_t$ restricts joint interval outcomes from $5 \times 4 = 20$ cells down to **`17` valid stopping states**. C++20 Frank-Wolfe confirms zero static arbitrage in **`51.8 µs`** (`l2_violation = 0.0`) and implies $P(\text{hit } \$60\text{k in Dec} \mid \text{survive Nov}) = \mathbf{36.64\%}$.
+### The Setup
+Suppose a retail prediction market bot compares Deribit options to Kalshi's `KXBTCD-26NOV1817-T64499.99` contract ($64,500 or above at 22:00 UTC). The contract is quoted at 61¢ bid / 62¢ ask. 
 
----
+Deribit lists contracts expiring at 08:00 UTC on Nov 18 (0.35 days left, 36.9% ATM volatility) and Nov 19 (1.35 days left, 45.5% ATM volatility). A naive calculation prices the Nov 18 digital survival at 73.3% and Nov 19 at 62.0%. Linearly interpolating between these two dates by calendar time (weight 0.583) gives 66.70%. Comparing 66.70% to Kalshi's 62.0¢ ask price produces a seemingly attractive 270 bps edge, even after paying Kalshi's 200 bps taker fee.
 
-## 3. Thesis 3 — Event-Vol Desk Greeks: Pin Gamma Sign Flip & Skew-Vanna (`risk_greeks.py`)
+In practice, this arbitrage is an illusion caused by two modeling errors:
 
-In an Optiver/SIG interview, if asked *"How do you hedge a binary option and what Greeks survive?"*, answer using our measured `25DEC26` ladder (`+$5,336` unhedged delta $\to$ `+$637`, **`88.1%` hedged**):
-1. **Digital Pin Gamma Flips Sign Across Strike $K$ (`+$711` $\to$ `-$537` per `$1k²`):** Below strike $K$, $P(S_T > K)$ is **convex** (`+Gamma`: you want spot to move up); above $K$, it becomes **concave** (`-Gamma`). Static vanilla call spreads (`[K-4%, K+4%]`) hedge `87.1%` of `-12%` crash risk and `97.6%` of `+10%` squeeze risk, **yet leave `94.6%` of Terminal Pin Risk (`-$51.2k` $\to$ `-$48.4k` at `K-$150`, only `5.4%` reduction)**!
-2. **Skew-Vanna Dominates Parallel Vega at ATM:** Right at ATM ($d_2 \approx 0$), parallel Black-Scholes vega $\partial N(d_2)/\partial \sigma = -\frac{\phi(d_2)\sqrt{T}}{2}$ is tiny (`-$890` book parallel vega), whereas **Skew-Vanna** $-\partial P_{\text{BL}}/\partial \rho$ (proportional to $-\frac{\phi(d_2)}{2\sqrt{w}} \frac{\partial w'}{\partial \rho}$) moves the digital **sharply (`atm dP/d\rho = -0.015` per `+0.10` $\rho$, `+$618` per `-0.05` $\rho$ steepening)**!
+### Convexity in Calendar Space (Jensen Bias)
+Digital option survival $P(S_T > K) = \Phi(d_2)$ is nonlinear in total variance $w = \sigma^2 T$:
 
----
+$$d_2 = \frac{\ln(S_0/K) + (r - q - \frac{1}{2}\sigma^2)T}{\sigma\sqrt{T}} = \frac{k - \frac{1}{2}w}{\sqrt{w}}$$
 
-## 4. Thesis 4 — Discretization Tick Overround & Why Avellaneda-Stoikov Fails on Prediction Markets
+Because $\Phi(d_2)$ is concave for in-the-money options ($d_2 > 0$) and convex for out-of-the-money options ($d_2 < 0$), linearly interpolating survival probabilities between two maturities overestimates the fair value of an ITM digital contract:
 
-1. **Kalshi 50-Bracket Minimum-Tick Overround (`KXBTC-26NOV2017`):**
-   Sum of asks across all 50 brackets is **`$1.40`** (`sum_bids = $0.58`), not because makers are irrational, but because `34` zero-bid far wings sit at the **`$0.01–$0.02` minimum tick + `$0.01` rounded-up taker fee**. Retail lottery buyers pay `$0.45 + $0.34 = $0.79` for `14.26%` true Deribit SVI-BL mass (**`-81.9%` taker EV**), whereas passive zero-fee `99¢`-NO liquidity captures **`+$0.307` expected edge per complete wing sweep** (carrying bounded kurtosis tail jump risk).
-2. **Why Avellaneda-Stoikov Loses Under Informed Flow (`-$26.02` vs GM `+$11.39` vs Naive `-$38.05`):**
-   Standard Avellaneda-Stoikov shifts quotes mechanically by $-\gamma q \sigma^2$ around `market_mid` assuming fundamental value is a zero-drift random walk — when informed whales buy all your asks ahead of an FOMC/CPI outcome (`721h` live tape proved `6h` fades lose **`-$365.50/$1k`** at `29.4%` hit rate!), A-S drops its bid to mean-revert back to `q = 0` and gets **run over continuously on informed drift** (`-$35.09` inventory carry!). Our [`GlostenMilgromState`](../src/polysurface/market_maker.py) + C++20 [`L3OrderBook`](../cpp/src/lob_engine.cpp) shifts posterior belief $\pi_t \to \pi_{t+1}$ *permanently* with signed flow, spikes VPIN throttles, fires `202` queue-reactive cancels, and caps `Max |Inv| = 66` vs `152` A-S / `160` Naive.
+$$\mathbb{E}[\Phi(d_2(w))] \ne \Phi(d_2(\mathbb{E}[w]))$$
 
----
+Instead of interpolating in probability space, the correct approach interpolates total variance $w(k, t)$ along the volatility surface, preserving the heat equation across maturities.
 
-## 5. Architecture & Low-Latency C++20 Engineering Highlights
+### Intraday Variance Distribution ($\theta(t)$)
+Financial models typically assume volatility accumulates uniformly across calendar time. In cryptocurrency markets, realized volatility follows a distinct diurnal pattern tied to global liquidity centers.
 
-- **Intrusive `32B` `OrderNode` Pool (`44.0–44.8M msgs/sec`, `22.3–22.8 ns/msg` with LTO):** Two nodes per 64B cache line, zero `new`/`delete`, 2-level 64-bit `countl_zero/countr_zero` price-ladder bitsets (`1` ARM instruction BBO), **single-probe** Fibonacci open-addressing (`map_try_insert` resting fast path + `map_find_slot`/`map_erase_slot` Knuth backward-shift delete: `Cancel p50 = 5.2 ns`, `Modify p50 = 2.6 ns`), atomic bitset `FOK` depth verification, `IOC` sweep semantics, and CME quantity priority rules.
-- **Pairwise / Away-Step Frank-Wolfe (`19.86x` vs `SciPy SLSQP`, `379.8 µs`):** Stack-allocated `FwScratch` column-major state matrix `A_col` (unit-stride SIMD LMO), sparse active-coordinate (`nz_idx`) line search, and zero-`log` `g=0` Newton start with lazy upper-bound check — achieving `1.2e-14` KL parity with `SciPy` while cleanly optimizing L2 depth & partial-fill legging risk (`60d` Sharpe `2.49` vs `-3.24` uncapped).
+Integrating 721 hours of Deribit perpetual tape data shows that 15:00 UTC (the US equity market open) carries 3.16x the average hourly variance, while overnight Asian hours carry only 0.23x. Roughly 46% of total daily variance occurs between 13:00 and 21:00 UTC.
+
+When Kalshi's 22:00 UTC expiry is evaluated using the empirical variance curve rather than uniform calendar time, total accrued variance by settlement is substantially higher than a flat 0.583 calendar weight implies. Calibrating SVI parameters along this empirical curve moves fair value from 66.70% to 63.96%. After subtracting Kalshi's exact taker fee $\lceil 0.07 \cdot C \cdot P(1-P) \rceil = 2.0¢$, the net edge is -3.5 bps. The arbitrage vanishes.
+
+### Executable Replication Bounds
+Deribit inverse calls pay in BTC:
+
+$$\text{Payoff (BTC)} = \frac{\max(S_T - K, 0)}{S_T}$$
+
+When converted back to USD at settlement price $S_T$, the payoff is exactly $\max(S_T - K, 0)$ dollars. A bull call spread constructed by buying $K_1 = \$64,000$ and selling $K_2 = \$65,000$ reproduces a digital step payoff bounded by $(S_T - K_1)^+ - (S_T - K_2)^+$, with residual risk inside the $\$1,000$ pin corridor.
+
+Crossing the two-sided quotes on Deribit for the Nov 19 expiry gives 51.3¢ bid / 72.0¢ ask (after Deribit's 3 bps capped fee). Strict sub-replication bids 41.5¢ and super-replication asks 88.3¢. Any executable cross-venue trade must fit inside this spread, and the actual Kalshi quotes sit comfortably within these bounds. There is no locked riskless arbitrage.
 
 ---
 
-## 6. Rapid Interview Pitch Scripts
+## 2. Barrier Pricing on Prediction Markets (Polymarket Dips)
 
-### 30-Second Hook
-> *"I built **Polysurface** in C++20 and Python to study how options vol surfaces and combinatorial prediction markets interact — and why naive scanners get chopped up. At the systems layer, I wrote a `32B` intrusive C++20 L3 order book with `PostOnly`/`IOC`/`FOK` execution, `clz/ctz` bitsets, and single-probe Knuth backward-shift hashing that replays **~45M msgs/sec** on Apple M1 (`5.2 ns` cancels), plus a stack-allocated Pairwise Frank-Wolfe solver **~20x faster than SciPy SLSQP**. On live Deribit (`958` BTC options) × Kalshi × Polymarket data, I uncovered a **`+274 bps` Jensen/variance-clock phantom arb** on Kalshi strikes, calibrated an exotics **SLV barrier surface ($\lambda=0.613$, `267 bps` LOOCV RMSE)** across Polymarket's live one-touch curve, decomposed Kalshi's **`$1.40` 50-bracket overround (`-82%` retail wing EV)**, and proved why **Glosten-Milgrom + VPIN beats Avellaneda-Stoikov** under informed drift."*
+### American One-Touch vs. European Digital Options
+Polymarket's "Will Bitcoin dip to $B" contracts pay $1 if spot touches or drops below barrier $B$ at any point before expiration, based on Binance 1-minute lows. This is an American one-touch down-and-in option, not a European digital option.
 
-### 2-Minute Deep Dive Checklist
-1. **Live Phantom Arb Autopsy (30s):** Nov 18 `$64.5k` (`+270` fake vs `-3.5 bps` true after `2.74%` Jensen fix + `3.16x` 15:00 UTC variance peak + Deribit `[64k, 65k]` `51.3/72.0¢` inverse CS).
-2. **Exotics SLV & Stopping-Time Polytope (30s):** `7` live Polymarket dip barriers, Flat `660 bps` vs Wing `449 bps` vs SLV $\hat{\lambda}=0.613$ LOOCV `267 bps` + BGK 1m shift + `7×17` polytope (`52 µs`, `Dec|No-Nov = 36.6%`).
-3. **Desk Greeks & Risk Honesty (30s):** `88.1%` Delta hedge (`-12%` crash `-87%` reduced), yet discrete `Terminal Pin Corridor` remains `94.6%` exposed (`-$48.4k`), `+Gamma -> -Gamma` flip, ATM Skew-Vanna dominance.
-4. **L3 LOB & Credible Ablation (30s):** `~45M msg/s` `32B` `IOC`/`FOK` LOB, competing FIFO queue effects showing why A-S loses (`-$26.02`) vs GM+VPIN (`+$11.39`), backed by `22/22` unit tests and a `4.63` Sharpe risk-attributed 60d ablation.
+Under the reflection principle for a driftless Brownian motion with absorbing barrier $B < S_0$:
+
+$$P\left(\min_{0 \le t \le T} S_t \le B\right) = 2 \Phi\left(\frac{\ln(B/S_0) - \frac{1}{2}\sigma^2 T}{\sigma\sqrt{T}}\right) = 2 P_{\text{digital}}(S_T \le B)$$
+
+In practice, with drift and fat tails, the touch probability is roughly 2.5x to 4.9x larger than the European digital put probability.
+
+### Discrete Monitoring Correction (Broadie-Glasserman-Kou)
+Polymarket checks 1-minute candle lows rather than continuous continuous paths. Because discrete sampling can miss continuous intraday excursions through the barrier, continuous barrier formulas systematically overstate touch probabilities.
+
+The Broadie-Glasserman-Kou (1997) correction adjusts the effective barrier level outward:
+
+$$B_{\text{eff}} = B \exp\left(-0.5826 \sigma \sqrt{\Delta t}\right)$$
+
+For 1-minute Binance candles ($\Delta t = 1 / (365 \times 1440)$), this shifts a $45,000 barrier downward to approximately $44,978, accounting for intra-minute bounce behavior.
+
+### Why Flat ATM Volatility and Pure Local Volatility Fail
+Evaluating 7 live Polymarket dip contracts across November and December reveals that standard models fail on opposite sides:
+
+1. **Flat Black-Scholes using ATM volatility:** Using Dec 25 ATM volatility (38.4%) prices the Dec $45k dip at 0.7¢, compared to the market quote of 7.3¢ (660 bps RMSE across the curve). Flat volatility completely misses the fat downside tails implied by the crypto volatility smile.
+2. **Pure Local Volatility using wing volatility:** Using SVI put-wing volatility (65.1%) prices the contract at 12.6¢ (449 bps RMSE). Local volatility overstates touch probabilities because it assumes volatility remains permanently elevated at 65% everywhere along the path, ignoring mean reversion and stochastic vol-of-vol.
+
+### Calibrated SLV Vanna-Volga Mixture
+We blend flat ATM and wing volatility through an empirical Stochastic-Local-Volatility mixture:
+
+$$P_{\text{SLV}} = (1 - \lambda) P_{\text{Flat}}(\sigma_{\text{ATM}}) + \lambda P_{\text{Wing}}(\sigma_{\text{Wing}})$$
+
+Calibrating against live Polymarket quotes yields $\hat{\lambda} = 0.613$. This weight matches institutional crypto and FX exotics desks, where empirical mixture weights typically settle between 0.55 and 0.65. Incorporating the BGK discrete correction lowers leave-one-out cross-validation error to 267 bps across the 7 contracts (pricing the Dec $45k dip at 8.0¢ vs. 7.3¢ market, and Nov $55k$ at 10.5¢ vs. 11.2¢ market).
+
+---
+
+## 3. Digital Greeks & Pin Risk
+
+### Pin Gamma Sign Reversal
+For a European binary call paying $1 if $S_T > K$, the price under Black-Scholes is $e^{-rT}\Phi(d_2)$. Differentiating with respect to spot $S$ gives:
+
+$$\Delta_{\text{binary}} = \frac{e^{-rT} \phi(d_2)}{S \sigma \sqrt{T}} > 0$$
+
+$$\Gamma_{\text{binary}} = \frac{\partial \Delta}{\partial S} = -\frac{e^{-rT} \phi(d_2)}{S^2 \sigma \sqrt{T}} \left(1 + \frac{d_1}{\sigma\sqrt{T}}\right)$$
+
+At the strike ($d_2 \approx 0$), $d_1 = \sigma\sqrt{T} > 0$, and gamma is negative. More generally:
+- Below strike ($S < K$): $d_2 < 0$, so $\Gamma > 0$ (the option is locally convex; rising spot increases delta).
+- Above strike ($S > K$): $d_2 > 0$, so $\Gamma < 0$ (the option is locally concave; rising spot decreases delta).
+
+Because digital gamma changes sign directly across $K$, static vanilla call spreads cannot hedge binary step risk inside the strike corridor. On a 3-strike binary ladder hedged with vanilla call spreads:
+- Vanilla spreads hedge 88.1% of spot delta and 87.1% of a -12% crash.
+- Within $150 of the strike (the terminal pin corridor), vanilla call spreads reduce risk by only 5.4%. If spot finishes at $K - \$150$, the call spread settles near 48¢ while the binary settles to zero, leaving $48.4k of loss unhedged on a $100k notional position.
+
+### Skew-Vanna vs. Parallel Vega
+At the money ($d_2 \approx 0$), parallel Black-Scholes vega is near zero:
+
+$$\frac{\partial N(d_2)}{\partial \sigma} = \phi(d_2) \left(-\frac{\sqrt{T}}{2}\right) \approx 0$$
+
+However, binary contracts are highly sensitive to the slope of the volatility smile. Under Breeden-Litzenberger, the binary price depends on the strike derivative of the volatility surface:
+
+$$P(S_T > K) = -\frac{\partial C}{\partial K} = N(d_2) - S\sqrt{T}\phi(d_1)\frac{\partial \sigma}{\partial K}$$
+
+A steepening put skew ($\partial \sigma / \partial K$ becoming more negative) increases the digital call probability even if parallel ATM volatility remains unchanged. On our live book, ATM skew-vanna ($\partial P / \partial \rho$) produced a $618 PnL impact per 0.05 shift in SVI correlation $\rho$, despite parallel vega being negligible.
+
+---
+
+## 4. Market Microstructure & Market Making
+
+### Kalshi 50-Bracket Ask Overround
+In Kalshi's `KXBTC-26NOV2017` contract (50 mutually exclusive $500-wide brackets), bids sum to $0.58 and asks sum to $1.40. 
+
+This 40% ask overround is driven by tick discretization rather than maker irrationality:
+- The 16 core brackets near current spot trade actively, with bids and asks summing to $0.58 and $0.95.
+- The remaining 34 tail brackets trade at the exchange minimum tick of 1¢ to 2¢ with zero bids.
+- Sweeping the ask side across all 34 tail brackets costs 45¢ in contract asks plus 34¢ in rounded-up taker fees, totaling 79¢. Deribit SVI density assigns these tail brackets an aggregate probability of only 14.3%.
+- Retail takers buying out-of-the-money lottery brackets face an expected loss of -81.9%. Passive liquidity providers posting 99¢ NO orders earn positive expected value while managing tail-jump risk.
+
+### Why Avellaneda-Stoikov Fails on Directional Jumps
+The standard Avellaneda-Stoikov framework centers quotes around a reservation price:
+
+$$r(s, q, t) = s - q \gamma \sigma^2 (T - t)$$
+
+This assumes the asset price follows a zero-drift Brownian motion and that trades contain no private information.
+
+When an informed market participant buys aggressively ahead of a catalyst (such as a CPI release or ETF flow announcement), the price move is permanent. Avellaneda-Stoikov responds to accumulating short inventory by lowering quotes to encourage buying, selling repeatedly into an informed upward trend. On 721 hours of BTC tape data, naive inventory mean-reversion lost $365.50 per $1k traded during news periods.
+
+### Glosten-Milgrom with Volume-Synchronized Flow (VPIN)
+In our simulation, quoting with Glosten-Milgrom Bayesian belief updates protects resting inventory:
+- Let $\alpha$ represent the probability of an informed trade, and $\pi_t$ represent the market maker's belief that fair value is high ($V = V_H$).
+- Upon receiving a buy order, the posterior belief updates via Bayes' rule:
+
+$$\pi_{t+1} = \frac{\pi_t (\alpha + (1-\alpha)\psi)}{\alpha \pi_t + (1-\alpha)\psi}$$
+
+- Bids and asks widen dynamically with flow imbalance, and resting orders are cancelled when toxicity spikes (measured via VPIN).
+- In backtests against informed jumps, the Glosten-Milgrom model earned +$11.39 and kept net inventory within 66 contracts (firing 202 cancels), while Avellaneda-Stoikov lost -$26.02 and accumulated 152 contracts of adverse inventory.
+
+---
+
+## 5. C++20 Systems Architecture & Optimizations
+
+### Memory Layout & Intrusive Node Pool
+The C++ order book is designed to eliminate dynamic allocations (`malloc`/`free`) on the critical path:
+- Orders are stored in a contiguous, pre-allocated arena of 32-byte `OrderNode` structs. Each node contains a 64-bit order ID, 32-bit price, 32-bit volume, 32-bit timestamp, and two 32-bit intrusive pool indices (`prev`, `next`).
+- Exactly two 32-byte nodes fit into a single 64-byte L1 cache line.
+- BBO discovery uses a two-level 64-bit bitset hierarchy. Top-of-book lookup compiles to single ARM64 `clz` (count leading zeros) or `ctz` (count trailing zeros) instructions, providing deterministic $O(1)$ price queries.
+
+### Hash Map with Single-Probe Fibonacci Hashing
+Looking up order locations by ID uses open-addressing with Fibonacci multiplicative hashing:
+
+$$\text{slot} = (\text{order\_id} \times 11400714819323198485\text{ULL}) \gg (64 - \text{shift})$$
+
+Order deletions use Knuth's backward-shift algorithm to maintain contiguous probe sequences without tombstone markers. This achieves 5.2 ns median cancel latency and 2.6 ns modify latency, supporting 44.8 million message replays per second on Apple Silicon.
+
+### Stack-Allocated Frank-Wolfe Polytope Solver
+Projecting market quotes onto multi-leg no-arbitrage polytopes requires solving a convex optimization problem under linear constraints:
+
+$$\min_{p \in \mathcal{P}} \sum_{i} q_i \ln\left(\frac{q_i}{p_i}\right)$$
+
+Instead of general-purpose interior-point libraries (e.g. SciPy SLSQP taking 7.5 ms), we implement a stack-allocated Pairwise Frank-Wolfe solver:
+- Scratch memory is pre-allocated on the stack (`FwScratch`).
+- The constraint matrix is stored in column-major order to maximize cache locality during the linear minimization oracle (LMO) step.
+- Line search uses a zero-log Newton starting point.
+- The solver reaches numerical parity with SciPy ($<10^{-14}$ KL difference) in 380 µs (a 19.9x speedup), solving a 25-leg Kalshi polytope in 89 µs.
+
+---
+
+## 6. Interview Talking Points
+
+### 30-Second Summary
+> "I built Polysurface to study how options volatility surfaces connect to binary prediction markets like Kalshi and Polymarket. At the infrastructure level, I wrote a zero-allocation C++20 limit order book that processes 45M messages/second with 5.2 ns cancels, plus a stack-allocated Frank-Wolfe convex solver that is 20x faster than SciPy. On live market data across 958 Deribit options and Kalshi order books, I showed that an apparent 270 bps cross-venue arbitrage disappears once you account for the 3.2x intraday volatility spike at the US market open and exchange fees. I also calibrated an SLV barrier mixture model across Polymarket one-touch contracts, cutting pricing error from 6.6¢ to 2.7¢."
+
+### 2-Minute Explanation Structure
+1. **The Core Question (30s):** Why retail prediction market arbitrage scanners lose money in practice. Walk through the Nov 18 $64.5k Kalshi contract: linear probability interpolation misses the 3.2x intraday variance concentration at the US open, and actual Deribit call-spread replication bounds absorb the difference.
+2. **Exotics & Barrier Calibration (30s):** How American one-touch contracts differ from European digitals. Explain why flat Black-Scholes underprices the tail (660 bps error) while pure local volatility overprices it (449 bps error). Show how an SLV mixture ($\hat{\lambda} = 0.613$) with Broadie-Glasserman-Kou discrete monitoring corrections drops error to 267 bps.
+3. **Risk & Digital Greeks (30s):** The physics of digital options. Explain why digital gamma flips sign at the strike and why vanilla call spreads can hedge 87% of broad crashes but leave 95% of discrete pin risk unhedged within $150 of the strike.
+4. **Systems & Order Book Microstructure (30s):** The C++20 order book design. Explain cache line alignment (32-byte nodes), bitset BBO lookups via `clz`/`ctz`, and why Bayesian flow updates in Glosten-Milgrom protect resting quotes where Avellaneda-Stoikov gets adversely selected.
