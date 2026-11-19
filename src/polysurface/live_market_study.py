@@ -24,11 +24,13 @@ from polysurface.native import (  # noqa: E402
     fw_kl_bregman_native,
     svi_evaluate_grid_native,
 )
+from polysurface.quote_audit import ARCHIVE, audit_brackets, kalshi_taker_fee_usd, summary
 from polysurface.svi_surface import SviSliceFit, calibrate_svi_surface  # noqa: E402
 
 
 ARTIFACTS_DIR = Path(__file__).resolve().parents[2] / "artifacts"
-REAL_LIVE_BUNDLE_PATH = ARTIFACTS_DIR / "real_live_bundle.json"
+REAL_LIVE_BUNDLE_PATH = ARCHIVE
+LATEST_CAPTURE = ARTIFACTS_DIR / "latest_live_capture.json"
 LIVE_TAPE_JSONL_PATH = ARTIFACTS_DIR / "live_tape.jsonl"
 
 _MONTHS = {
@@ -36,14 +38,6 @@ _MONTHS = {
     "JUL": 7, "AUG": 8, "SEP": 9, "OCT": 10, "NOV": 11, "DEC": 12,
 }
 _DERIBIT_OPT_RE = re.compile(r"^BTC-(\d{1,2})([A-Z]{3})(\d{2})-(\d+(?:\.\d+)?)-(C|P)$")
-
-
-def kalshi_taker_fee_usd(contracts: int, price_prob: float) -> float:
-    """Exact Kalshi quadratic taker fee: ceil(0.07 * C * P * (1 - P) * 100) / 100."""
-    c = max(0, int(contracts))
-    p = float(min(0.9999, max(0.0001, price_prob)))
-    raw_cents = 0.07 * c * p * (1.0 - p) * 100.0
-    return math.ceil(raw_cents - 1e-12) / 100.0
 
 
 def _http_get_json(url: str, timeout: float = 10.0) -> object:
@@ -77,7 +71,7 @@ def _parse_json_field(val: object) -> list[object]:
     return []
 
 
-def fetch_real_live_bundle(save_path: Path = REAL_LIVE_BUNDLE_PATH) -> dict[str, object]:
+def fetch_real_live_bundle(save_path: Path = LATEST_CAPTURE) -> dict[str, object]:
     """Fetch unauthenticated live public mainnet snapshots from Deribit, Kalshi, and Polymarket."""
     now_s = int(time.time())
     now_ms = now_s * 1000
@@ -519,6 +513,8 @@ def parse_and_calibrate_live_deribit(bundle: dict[str, object]) -> dict[str, obj
             "sigma": float(fit.sigma),
             "min_durrleman_g": float(fit.min_durrleman_g),
             "rmse_iv_bps": float(fit.rmse_iv_bps),
+            "optimizer_message": fit.optimizer_message,
+            "optimizer_converged": fit.optimizer_converged,
             "strikes": strikes.tolist(),
             "obs_ivs": ivs.tolist(),
         })
@@ -541,11 +537,10 @@ def _interp_svi_digital_v2(
     hr_weights: list[float],
 ) -> dict[str, float] | None:
     """
-    Compare Naive Calendar Probability Blending (which violates Jensen's inequality in total variance)
-    against Convexity-Consistent Diurnal Variance-Time Total-Variance SVI Parameter Interpolation.
+    Compare a calendar-time probability blend with a variance-clock blend of raw SVI parameters.
     """
     target_T = (target_unix - fetched_unix) / (365.0 * 86400.0)
-    if not fits or strike <= 0.0 or target_T <= 0.0:
+    if not fits or strike <= 0.0 or target_T <= 0.0 or target_T > fits[-1].T:
         return None
 
     if target_T < fits[0].T:
@@ -563,7 +558,7 @@ def _interp_svi_digital_v2(
             "bs_flat": bs,
             "naive_cal_bl_prob": bl,
             "var_time_bl_prob": bl,
-            "jensen_bias_bps": 0.0,
+            "model_difference_bps": 0.0,
             "skew_corr": bl - bs,
             "bl_prob": bl,
         }
@@ -591,7 +586,7 @@ def _interp_svi_digital_v2(
             "bs_flat": bs,
             "naive_cal_bl_prob": bl,
             "var_time_bl_prob": bl,
-            "jensen_bias_bps": 0.0,
+            "model_difference_bps": 0.0,
             "skew_corr": bl - bs,
             "bl_prob": bl,
         }
@@ -613,7 +608,7 @@ def _interp_svi_digital_v2(
     naive_cal_bl = (1.0 - w_cal) * float(ev_lo["bl_survival_prob"][0]) + w_cal * float(ev_hi["bl_survival_prob"][0])
     naive_bs = (1.0 - w_cal) * float(ev_lo["bs_flat_digital"][0]) + w_cal * float(ev_hi["bs_flat_digital"][0])
 
-    # Convexity-consistent total-variance SVI parameter interpolation in Diurnal Variance-Time w_th
+    # Raw SVI parameter interpolation in Diurnal Variance-Time w_th
     a_t = (1.0 - w_th) * lo_fit.a + w_th * hi_fit.a
     b_t = (1.0 - w_th) * lo_fit.b + w_th * hi_fit.b
     rho_t = (1.0 - w_th) * lo_fit.rho + w_th * hi_fit.rho
@@ -634,7 +629,7 @@ def _interp_svi_digital_v2(
         "naive_bs_flat": float(naive_bs),
         "naive_cal_bl_prob": float(naive_cal_bl),
         "var_time_bl_prob": float(var_time_bl),
-        "jensen_bias_bps": float((naive_cal_bl - var_time_bl) * 1e4),
+        "model_difference_bps": float((naive_cal_bl - var_time_bl) * 1e4),
         "skew_corr": float(var_time_bl - var_time_bs),
         "bl_prob": float(var_time_bl),
         "w_cal": float(w_cal),
@@ -646,9 +641,10 @@ def _executable_deribit_call_spread_bounds(
     calls_by_exp: dict[str, dict[str, object]],
     target_unix: float,
     strike: float,
+    spot: float,
 ) -> dict[str, object]:
     """
-    Compute actual executable Deribit inverse vertical call-spread replication bounds
+    Estimate top-of-book Deribit inverse vertical call-spread replication bounds
     on listed strikes [K_lo, K_hi] straddling K, incorporating bid-ask spreads, Deribit's
     0.03% capped BTC fee, USD pin width, and expiry clock mismatch in hours.
     """
@@ -660,11 +656,10 @@ def _executable_deribit_call_spread_bounds(
             best_dt = dt_h
             best_exp = exp_data
 
-    if best_exp is None:
+    if best_exp is None or spot <= 0:
         return {"available": False}
 
     calls_map: dict[float, dict[str, float]] = best_exp["calls"]  # type: ignore[assignment]
-    fwd = float(best_exp["forward"])
     strikes = sorted(calls_map.keys())
     lo_cands = [k for k in strikes if k < strike - 10.0]
     hi_cands = [k for k in strikes if k > strike + 10.0]
@@ -673,29 +668,18 @@ def _executable_deribit_call_spread_bounds(
 
     k_lo = lo_cands[-1]
     k_hi = hi_cands[0]
-    c_lo = calls_map[k_lo]
-    c_hi = calls_map[k_hi]
-    width = max(1.0, k_hi - k_lo)
+    def vertical(low, high, buy):
+        # A BTC premium paid at entry converts at the spot index. Each leg has its own cap.
+        lo_px = calls_map[low]["ask_btc" if buy else "bid_btc"]
+        hi_px = calls_map[high]["bid_btc" if buy else "ask_btc"]
+        fees = min(0.0003, 0.125 * lo_px) + min(0.0003, 0.125 * hi_px)
+        return spot * (lo_px - hi_px + (fees if buy else -fees)) / (high - low)
 
-    # Deribit option fee cap: min(0.0003, 0.125 * px_btc) per leg
-    fee_lo = min(0.0003, 0.125 * c_lo["bid_btc"])
-    fee_hi = min(0.0003, 0.125 * c_hi["ask_btc"])
-    fee_roundtrip_usd = (fee_lo + fee_hi) * fwd / width
-
-    # Executable centered call spread (long K_lo, short K_hi) in normalized $[0, 1] digital units
-    cs_bid = max(0.0, (c_lo["bid_btc"] - c_hi["ask_btc"]) * fwd / width - fee_roundtrip_usd)
-    cs_ask = min(1.0, (c_lo["ask_btc"] - c_hi["bid_btc"]) * fwd / width + fee_roundtrip_usd)
-
-    # Exact sub-replication [K, K_hi] and super-replication [K_lo, K] if exact strike K is listed
-    sub_bid = None
-    sup_ask = None
-    exact_k = min(strikes, key=lambda x: abs(x - strike))
-    if abs(exact_k - strike) <= 25.0 and exact_k in calls_map:
-        ck = calls_map[exact_k]
-        if k_hi > exact_k:
-            sub_bid = max(0.0, (ck["bid_btc"] - c_hi["ask_btc"]) * fwd / (k_hi - exact_k) - fee_roundtrip_usd)
-        if exact_k > k_lo:
-            sup_ask = min(1.0, (c_lo["ask_btc"] - ck["bid_btc"]) * fwd / (exact_k - k_lo) + fee_roundtrip_usd)
+    width = k_hi - k_lo
+    cs_bid = vertical(k_lo, k_hi, False)
+    cs_ask = vertical(k_lo, k_hi, True)
+    sub_bid = vertical(strike, k_hi, False) if strike in calls_map else None
+    sup_ask = vertical(k_lo, strike, True) if strike in calls_map else None
 
     return {
         "available": True,
@@ -797,6 +781,8 @@ def analyze_real_live_bundle(bundle_path: Path = REAL_LIVE_BUNDLE_PATH) -> dict[
     slice_meta: list[dict[str, object]] = der_cal["calibrated_slices"]  # type: ignore[assignment]
     calls_by_exp: dict[str, dict[str, object]] = der_cal["calls_by_exp"]  # type: ignore[assignment]
 
+    fit_converged = bool(fits) and all(f.optimizer_converged for f in fits)
+
     # --- 1. Cross-Venue Deribit SVI-BL vs Live Kalshi BTC Strikes ("Phantom Arb Autopsy") ---
     cross_venue_matches: list[dict[str, object]] = []
     kal = bundle.get("kalshi", {})
@@ -813,21 +799,20 @@ def analyze_real_live_bundle(bundle_path: Path = REAL_LIVE_BUNDLE_PATH) -> dict[
             if parsed is None:
                 continue
             close_s = m.get("close_time") or m.get("expiration_time")
-            target_unix = float(fetched_unix + 86400)
-            T_pm = 1.0 / 365.0
-            if close_s:
-                try:
-                    dt_close = datetime.fromisoformat(str(close_s).replace("Z", "+00:00"))
-                    target_unix = dt_close.timestamp()
-                    T_pm = (target_unix - fetched_unix) / (365.0 * 86400.0)
-                except Exception:
-                    pass
+            if not close_s:
+                continue
+            try:
+                dt_close = datetime.fromisoformat(str(close_s).replace("Z", "+00:00"))
+                target_unix = dt_close.timestamp()
+                T_pm = (target_unix - fetched_unix) / (365.0 * 86400.0)
+            except (ValueError, TypeError):
+                continue
             # Skip contracts expiring in < 4 hours (pure spot-pin microstructure)
             if T_pm < 4.0 / (24.0 * 365.0):
                 continue
 
             yes_bid, yes_ask, _, _ = _extract_kalshi_yes_bid_ask(m, kal_obs.get(ticker))
-            if yes_bid <= 0.02 or yes_ask >= 0.98 or yes_bid > yes_ask:
+            if not 0.02 < yes_bid <= yes_ask < 0.98:
                 continue
 
             kind, k1, k2 = parsed
@@ -839,7 +824,7 @@ def analyze_real_live_bundle(bundle_path: Path = REAL_LIVE_BUNDLE_PATH) -> dict[
                 naive_cal_bl = sv1["naive_cal_bl_prob"]
                 bs_flat = sv1["bs_flat"]
                 skew_c = sv1["skew_corr"]
-                exec_bounds = _executable_deribit_call_spread_bounds(calls_by_exp, target_unix, k1)
+                exec_bounds = _executable_deribit_call_spread_bounds(calls_by_exp, target_unix, k1, der_cal["spot_index"])
             elif kind == "BELOW":
                 bl_fair = 1.0 - sv1["var_time_bl_prob"]
                 naive_cal_bl = 1.0 - sv1["naive_cal_bl_prob"]
@@ -856,25 +841,18 @@ def analyze_real_live_bundle(bundle_path: Path = REAL_LIVE_BUNDLE_PATH) -> dict[
                 skew_c = bl_fair - bs_flat
                 exec_bounds = {"available": False}
 
-            mid_p = 0.5 * (yes_bid + yes_ask)
-            fee_1 = kalshi_taker_fee_usd(1, mid_p)
-            buy_edge = (bl_fair - yes_ask - fee_1) * 1e4
-            sell_edge = (yes_bid - bl_fair - fee_1) * 1e4
+            buy_fee = kalshi_taker_fee_usd(1, yes_ask)
+            sell_fee = kalshi_taker_fee_usd(1, yes_bid)
+            buy_edge = (bl_fair - yes_ask - buy_fee) * 1e4
+            sell_edge = (yes_bid - bl_fair - sell_fee) * 1e4
             best_edge = max(buy_edge, sell_edge)
-            naive_buy_edge = (naive_cal_bl - yes_ask - fee_1) * 1e4
-            naive_sell_edge = (yes_bid - naive_cal_bl - fee_1) * 1e4
-            naive_best_edge = max(naive_buy_edge, naive_sell_edge)
-
-            # Actual executable locked cross-venue arb after crossing Deribit call-spread screen + Kalshi + fees
-            locked_arb_bps = 0.0
-            if exec_bounds.get("available"):
-                cs_b = float(exec_bounds["exec_cs_bid"])
-                cs_a = float(exec_bounds["exec_cs_ask"])
-                lock_buy_pm = (cs_b - yes_ask - fee_1) * 1e4
-                lock_sell_pm = (yes_bid - cs_a - fee_1) * 1e4
-                locked_arb_bps = max(lock_buy_pm, lock_sell_pm)
+            naive_best_edge = max(naive_cal_bl - yes_ask - buy_fee,
+                                  yes_bid - naive_cal_bl - sell_fee) * 1e4
 
             sig = "BUY_YES" if (buy_edge > 60 and buy_edge >= sell_edge) else ("SELL_YES" if sell_edge > 60 else "FAIR_IN_BAND")
+
+            if not fit_converged:
+                sig = "FIT_UNCONFIRMED"
 
             cross_venue_matches.append({
                 "venue": "Kalshi",
@@ -889,13 +867,14 @@ def analyze_real_live_bundle(bundle_path: Path = REAL_LIVE_BUNDLE_PATH) -> dict[
                 "skew_corr": float(skew_c),
                 "naive_cal_bl_fair": float(naive_cal_bl),
                 "bl_fair": float(bl_fair),
-                "jensen_bias_bps": float((naive_cal_bl - bl_fair) * 1e4),
+                "model_difference_bps": float((naive_cal_bl - bl_fair) * 1e4),
                 "venue_bid": float(yes_bid),
                 "venue_ask": float(yes_ask),
-                "fee_bps": float(fee_1 * 1e4),
+                "buy_fee_bps": buy_fee * 1e4,
+                "sell_fee_bps": sell_fee * 1e4,
+                "buy_break_even_100": yes_ask + kalshi_taker_fee_usd(100, yes_ask) / 100,
                 "naive_net_edge_bps": float(naive_best_edge),
                 "net_edge_bps": float(best_edge),
-                "locked_exec_arb_bps": float(locked_arb_bps),
                 "exec_cs_bid": exec_bounds.get("exec_cs_bid"),
                 "exec_cs_ask": exec_bounds.get("exec_cs_ask"),
                 "sub_rep_bid": exec_bounds.get("sub_rep_bid"),
@@ -919,9 +898,10 @@ def analyze_real_live_bundle(bundle_path: Path = REAL_LIVE_BUNDLE_PATH) -> dict[
         "available": phantom_case is not None,
         "headline_contract": phantom_case,
         "nov20_atm_contract": atm_nov20,
-        "mean_jensen_bias_bps": float(np.mean([abs(r["jensen_bias_bps"]) for r in above_only[:8]])) if above_only else 0.0,
-        "locked_executable_arbs_count": int(sum(1 for r in above_only if r["locked_exec_arb_bps"] > 0.0)),
+        "mean_model_difference_bps": float(np.mean([abs(r["model_difference_bps"]) for r in above_only[:8]])) if above_only else 0.0,
     }
+
+    bracket_rows = audit_brackets(bundle)
 
     # --- 2. Live Multi-Contract Marginal Polytopes ---
     kalshi_btc_polytope = _analyze_kalshi_joint_btc_polytope(bundle, "26NOV2017")
@@ -951,6 +931,7 @@ def analyze_real_live_bundle(bundle_path: Path = REAL_LIVE_BUNDLE_PATH) -> dict[
         },
         "cross_venue_btc_matches": cross_venue_matches[:24],
         "phantom_arb_autopsy": phantom_arb_autopsy,
+        "same_settlement_audit": {"summary": summary(bracket_rows), "rows": bracket_rows},
         "polymarket_barrier_surface": pm_barrier_surface,
         "kalshi_bracket_overround": kalshi_bracket_overround,
         "l2_microstructure": l2_microstructure,
@@ -1004,28 +985,22 @@ def _analyze_kalshi_joint_btc_polytope(bundle: dict[str, object], suffix: str = 
         return {"available": False}
 
     range_mkts.sort(key=lambda x: float(x["k1"]))
-    # Select contiguous range brackets and matching threshold strikes
+    # Filtered brackets can leave gaps. Every payoff boundary creates an atomic interval.
     lo_b = float(range_mkts[0]["k1"])
     hi_b = float(range_mkts[-1]["k2"])
     matched_above = sorted([a for a in above_mkts if lo_b <= float(a["k1"]) <= hi_b], key=lambda x: float(x["k1"]))
     contracts = range_mkts + matched_above
 
-    # Atomic partition states:
-    # S0: BTC < lo_b, S1..Sn: each $500 bracket in range_mkts, S_last: BTC >= hi_b
+    boundaries = sorted({k for c in contracts for k in (c["k1"], c["k2"]) if k is not None})
+    representatives = np.array([boundaries[0] - 1, *boundaries])
     n_rng = len(range_mkts)
-    S = n_rng + 2
-    M = len(contracts)
-    A = np.zeros((M, S), dtype=np.float64)
-
-    for i, rng_c in enumerate(range_mkts):
-        A[i, i + 1] = 1.0  # bracket i corresponds to atomic state i + 1
-    for idx_a, abv_c in enumerate(matched_above):
-        row = n_rng + idx_a
-        k_thr = float(abv_c["k1"])
-        for j, rng_c in enumerate(range_mkts):
-            if float(rng_c["k1"]) >= k_thr - 1.0:
-                A[row, j + 1] = 1.0
-        A[row, S - 1] = 1.0  # top tail BTC >= hi_b
+    M, S = len(contracts), len(representatives)
+    A = np.empty((M, S))
+    for i, c in enumerate(contracts):
+        pays = representatives >= c["k1"]
+        if c["kind"] == "RANGE":
+            pays &= representatives < c["k2"]
+        A[i] = pays
 
     q_bid = np.array([float(c["bid"]) for c in contracts], dtype=np.float64)
     q_ask = np.array([float(c["ask"]) for c in contracts], dtype=np.float64)
@@ -1162,13 +1137,7 @@ def _one_touch_down_prob(spot: float, barrier: float, T: float, vol: float) -> f
     if T <= 0.0 or vol <= 0.0:
         return 0.0
     s_rt = vol * math.sqrt(T)
-    mu = -0.5 * vol * vol
-    d_minus = (math.log(barrier / spot) - mu * T) / s_rt
-    d_plus = (math.log(barrier / spot) + mu * T) / s_rt
-    cdf = lambda x: 0.5 * (1.0 + math.erf(x / math.sqrt(2.0)))
-    # Under risk-neutral zero drift (r=0): exact P(min S_t <= B) = N(d_minus) + (S/B) * N(d_plus)
-    # Using standard reflection formula: log(B/S) < 0 => N((log(B/S) + 0.5 v^2 T)/(v sqrt T)) + (B/S)^{-1} N((log(B/S) - 0.5 v^2 T)/(v sqrt T))
-    # Simplified zero-drift form: 2 * N(log(B/S)/(v sqrt T) + 0.5*... ) -> exact continuous-time hitting probability
+    cdf = lambda x: 0.5 * math.erfc(-x / math.sqrt(2.0))
     p = cdf((math.log(barrier / spot) + 0.5 * vol * vol * T) / s_rt) + (spot / barrier) * cdf(
         (math.log(barrier / spot) - 0.5 * vol * vol * T) / s_rt
     )
@@ -1177,6 +1146,8 @@ def _one_touch_down_prob(spot: float, barrier: float, T: float, vol: float) -> f
 
 def _one_touch_down_bgk(spot: float, barrier: float, T: float, vol: float, dt_years: float = 1.0 / (365.0 * 1440.0)) -> float:
     """Broadie-Glasserman-Kou (1997) discrete-monitoring continuity-corrected down-touch probability."""
+    if spot <= barrier:
+        return 1.0
     b_eff = float(barrier) * math.exp(-0.5826 * float(vol) * math.sqrt(max(1e-9, dt_years)))
     return _one_touch_down_prob(spot, b_eff, T, vol)
 
@@ -1187,7 +1158,7 @@ def _analyze_polymarket_barrier_surface(
 ) -> dict[str, object]:
     """
     Exotics Desk Analysis on live Polymarket BTC 'dip to' American one-touch barriers:
-      - Calibrate Stochastic-Local-Vol (SLV) Vanna-Volga mixing weight lambda in [0, 1]
+      - Fit a descriptive probability-mixture weight lambda in [0, 1]
         blending Flat ATM Reflection vs SVI Downside-Wing Reflection with BGK 1m candle shift.
       - Evaluate strict Leave-One-Out Cross-Validation (LOOCV) RMSE vs naive baselines.
       - Construct & solve the Joint 2D Stopping-Time Barrier-Calendar Polytope via C++20 Frank-Wolfe.
@@ -1672,7 +1643,7 @@ def main() -> None:
         count = 0
         while args.max_snapshots <= 0 or count < args.max_snapshots:
             fetch_real_live_bundle()
-            analysis = analyze_real_live_bundle()
+            analysis = analyze_real_live_bundle(LATEST_CAPTURE)
             append_tape_record(analysis)
             count += 1
             print(
@@ -1701,7 +1672,7 @@ def main() -> None:
         )
 
     if args.analyze or not args.fetch_only:
-        analysis = analyze_real_live_bundle()
+        analysis = analyze_real_live_bundle(LATEST_CAPTURE if args.fetch_only else REAL_LIVE_BUNDLE_PATH)
         if args.fetch_only:
             append_tape_record(analysis)
         print(json.dumps({

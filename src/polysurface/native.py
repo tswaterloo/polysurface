@@ -493,8 +493,8 @@ def size_arb_bundle_l2_native(
     )
     return {
         "best_idx": int(best_idx),
-        "optimal_lot": float(lots[best_idx]),
-        "optimal_net_ev": float(net_ev[best_idx]),
+        "optimal_lot": float(lots[best_idx]) if net_ev[best_idx] > 0 else 0.0,
+        "optimal_net_ev": max(0.0, float(net_ev[best_idx])),
         "lots": lots,
         "net_ev": net_ev,
         "gross_edge": gross,

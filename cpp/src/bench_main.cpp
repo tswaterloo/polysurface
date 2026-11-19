@@ -9,13 +9,14 @@
 int main() {
     using namespace polysurface;
 
-    std::printf("=== POLYSURFACE C++20 NATIVE BENCHMARK (Apple Silicon / arm64) ===\n\n");
+    std::printf("=== POLYSURFACE C++20 NATIVE BENCHMARK ===\n\n");
 
     // 1. Intrusive L3 LOB 5,000,000-message replay benchmark
     const auto lob = run_lob_benchmark(5000000LL, 20261117ULL);
     std::printf("[1] Intrusive L3 Order Book Replay (5,000,000 messages)\n");
     std::printf("    sizeof(OrderNode): %d B | Elapsed: %.2f ms\n", lob.sizeof_order_node, lob.elapsed_ms);
     std::printf("    Throughput       : %.2fM msgs/sec (%.2f ns/msg)\n", lob.msgs_per_sec * 1e-6, lob.ns_per_msg);
+    std::printf("    Percentiles below summarize mean ns/op in 16-operation batches.\n");
     std::printf("    Add    (p50/p99/p99.9): %.1f / %.1f / %.1f ns\n", lob.add_p50_ns, lob.add_p99_ns, lob.add_p999_ns);
     std::printf("    Cancel (p50/p99/p99.9): %.1f / %.1f / %.1f ns\n", lob.cancel_p50_ns, lob.cancel_p99_ns, lob.cancel_p999_ns);
     std::printf("    Modify (p50/p99)      : %.1f / %.1f ns\n", lob.modify_p50_ns, lob.modify_p99_ns);

@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import time
+import platform
+import scipy
 import numpy as np
 
 from polysurface.backtest import run_walkforward_backtest
@@ -44,9 +46,10 @@ def run_all() -> dict[str, object]:
 
     # 1. C++20 Native Benchmarks
     print("[1/5] Running C++20 Intrusive L3 LOB 5,000,000-message hardware benchmark...")
-    # Run warm benchmark (best of 2 if transient background load occurs, reporting full 5M pass)
-    lob_runs = [run_lob_benchmark_native(5_000_000, 20261117), run_lob_benchmark_native(5_000_000, 20261118)]
-    lob_bench = max(lob_runs, key=lambda r: float(r["msgs_per_sec"]))
+    lob_runs = [run_lob_benchmark_native(5_000_000, 20261117) for _ in range(5)]
+    lob_bench = sorted(lob_runs, key=lambda r: r["msgs_per_sec"])[len(lob_runs) // 2]
+    lob_bench["throughput_runs"] = [r["msgs_per_sec"] for r in lob_runs]
+    lob_bench["platform"] = f"{platform.system()} {platform.machine()}"
 
     print("[2/5] Benchmarking C++20 SVI+BL 200-strike grid & Frank-Wolfe vs SciPy SLSQP...")
     k200 = np.linspace(60000.0, 140000.0, 200, dtype=np.float64)
@@ -80,7 +83,7 @@ def run_all() -> dict[str, object]:
     slsqp_us_median = float(np.median(slsqp_times))
 
     # 2. Empirical Deribit SVI Surface Calibration & Breeden-Litzenberger Pricing
-    print("[3/5] Calibrating arbitrage-free 3-expiry SVI surface on empirical Deribit x Polymarket dataset...")
+    print("[3/5] Calibrating arbitrage-free 3-expiry SVI surface on generated option fixtures...")
     emp_slices = load_empirical_options_slices()
     fits = calibrate_svi_surface(emp_slices)
 
@@ -186,7 +189,7 @@ def run_all() -> dict[str, object]:
         }
 
     # 5. Strict Zero-Leakage 90-Day (60d OOS) Walk-Forward Backtest + Live Validation + Desk Greeks
-    print("[5/5] Executing 90-day (60d OOS) strictly causal walk-forward ablation + live mainnet & Greeks analysis...")
+    print("[5/5] Executing 90-day (60d OOS) synthetic strategy comparison + live mainnet & Greeks analysis...")
     day_states = generate_90d_market_world(n_days=90, seed=20261117)
     bt = run_walkforward_backtest(day_states, warmup_days=30, mm_events_per_day=800)
     live_validation = analyze_real_live_bundle()
@@ -223,6 +226,14 @@ def run_all() -> dict[str, object]:
         "meta": {
             "project": "Polysurface",
             "version": "1.0.0",
+            "scipy_version": scipy.__version__,
+            "numpy_version": np.__version__,
+            "python_version": platform.python_version(),
+            "simulation_seed": 20261117,
+            "provenance": {"live_market_validation": "Archived sequential REST capture",
+                           "walkforward_backtest": "Synthetic entry-day settlement cohorts",
+                           "empirical_svi": "Generated CSV fixture",
+                           "empirical_lattice": "Generated CSV fixture"},
             "warmup_days": 30,
             "oos_days": 60,
             "initial_capital": 1_000_000.0,

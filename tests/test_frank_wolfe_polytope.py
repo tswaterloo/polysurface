@@ -9,7 +9,7 @@ from polysurface.combinatorial_arb import (
     solve_kl_bregman_slsqp_reference,
 )
 from polysurface.data_connector import load_empirical_lattice_book
-from polysurface.native import fw_bidask_arb_native, fw_kl_bregman_native
+from polysurface.native import fw_bidask_arb_native, fw_kl_bregman_native, size_arb_bundle_l2_native
 
 
 class TestFrankWolfePolytope(unittest.TestCase):
@@ -61,6 +61,16 @@ class TestFrankWolfePolytope(unittest.TestCase):
         mu_coh = lattice.A @ p_coh
         ba_clean = fw_bidask_arb_native(lattice.A, np.clip(mu_coh - 0.01, 0.005, 0.995), np.clip(mu_coh + 0.01, 0.005, 0.995))
         self.assertFalse(ba_clean["arb_found"])
+
+    def test_complete_bundle_limited_by_shallowest_leg(self) -> None:
+        sides = np.array([[0.35], [0.50]])
+        depth = np.array([[20.0], [4.0]])
+        args = (np.ones(2), 1.0, sides, depth, sides, depth)
+        fit = size_arb_bundle_l2_native(*args, min_lot=1, max_lot=100, legging_lambda=0)
+        self.assertEqual(fit["optimal_lot"], 4)
+        too_large = size_arb_bundle_l2_native(*args, min_lot=5, max_lot=100)
+        self.assertEqual(too_large["optimal_lot"], 0)
+        self.assertEqual(too_large["optimal_net_ev"], 0)
 
     def test_l2_depth_and_legging_sizer_concavity(self) -> None:
         lattice = build_btc_fomc_lattice()

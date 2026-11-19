@@ -617,6 +617,15 @@ int32_t size_arb_bundle_l2(
 ) noexcept {
     if (n_contracts <= 0 || n_depth <= 0 || n_grid <= 0) return 0;
 
+    // A complete set can only be sized to its shallowest required leg.
+    for (int32_t i = 0; i < n_contracts; ++i) {
+        if (std::abs(delta[i]) < 1e-8) continue;
+        const double* sizes = delta[i] > 0 ? ask_sizes : bid_sizes;
+        double depth = 0;
+        for (int32_t j = 0; j < n_depth; ++j) depth += sizes[i * n_depth + j];
+        max_lot = std::min(max_lot, depth / std::abs(delta[i]));
+    }
+    if (max_lot < min_lot) min_lot = max_lot = 0;
     double best_net_ev = -1e18;
     int32_t best_idx = 0;
 
@@ -652,10 +661,6 @@ int32_t size_arb_bundle_l2(
                         rem -= take;
                     }
                 }
-                if (rem > 0.0) {
-                    const double worst_px = std::min(0.995, ask_prices[i * n_depth + n_depth - 1] + 0.06);
-                    exec_notional += rem * worst_px;
-                }
                 actual_cost += exec_notional;
             } else {
                 const double p0 = bid_prices[i * n_depth];
@@ -669,10 +674,6 @@ int32_t size_arb_bundle_l2(
                         exec_notional += take * px;
                         rem -= take;
                     }
-                }
-                if (rem > 0.0) {
-                    const double worst_px = std::max(0.005, bid_prices[i * n_depth + n_depth - 1] - 0.06);
-                    exec_notional += rem * worst_px;
                 }
                 actual_cost -= exec_notional;
             }

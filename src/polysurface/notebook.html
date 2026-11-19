@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Polysurface · BTC event pricing</title>
+<style>
+:root{color-scheme:light;--ink:#18392f;--muted:#51645a;--line:#cad3c9;--paper:#f6f6ee;--accent:#a93e26}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.55 "Inter",system-ui,sans-serif}
+header,main,nav{max-width:1040px;margin:auto;padding:0 clamp(16px,4vw,52px)}header{padding-top:32px;padding-bottom:26px;border-bottom:1px solid var(--line)}
+header p{margin:0;color:var(--muted)}h1,h2{font-family:"Source Serif 4",Georgia,serif;line-height:1.05;font-weight:500;letter-spacing:-.035em}
+h1{font-size:clamp(44px,8vw,76px);margin:0 0 8px}h2{font-size:clamp(30px,5vw,48px);margin:26px 0 12px}h3{margin-top:32px}
+nav{display:flex;gap:18px;overflow:auto;border-bottom:1px solid var(--line)}button,input,select{font:inherit;color:inherit}
+nav button{white-space:nowrap;background:none;border:0;border-bottom:3px solid transparent;padding:14px 0;cursor:pointer}
+nav button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+main{padding-bottom:55px}p{max-width:72ch}label{display:inline-block;margin:6px 12px 8px 0}
+input,select,details{background:white;border:1px solid var(--line);padding:5px 8px;border-radius:4px}summary{cursor:pointer}
+.table-wrap{overflow-x:auto;margin-bottom:16px}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+td,th{text-align:left;border-bottom:1px solid var(--line);padding:9px 12px 9px 0}th{font-size:13px;color:var(--muted)}
+.fact{font-size:20px;font-family:Georgia,serif;border-left:3px solid var(--accent);padding:4px 0 4px 16px}
+small{color:var(--muted)}code{font-family:"IBM Plex Mono",monospace;font-size:.92em}input[type=range]{vertical-align:middle;width:min(290px,70vw)}
+</style>
+</head><body>
+<header><h1>Polysurface</h1><p>BTC event pricing and execution research · <span id="capture"></span></p></header>
+<nav aria-label="Research views"></nav>
+<main>
+<section data-title="Quote audit"><h2>Can three quotes lock in a profit?</h2>
+<p>A BTC binary paying at or above a lower strike has the same payout as a higher-strike binary plus the bracket between them. Compare both ways of trading those three legs on the same settlement.</p>
+<p class="fact" id="result"></p>
+<label>Contracts per leg <select id="size"><option>1</option><option>100</option></select></label>
+<label>Filter ticker <input type="search" id="filter" placeholder="e.g. B64625"></label>
+<div class="table-wrap"><table><thead><tr><th>Bracket</th><th>Lower threshold</th><th>Upper threshold</th><th>Direction</th><th>Three fees</th><th>Net cash</th></tr></thead><tbody id="quotes"></tbody></table></div>
+<small id="count"></small>
+<details><summary>How to read the audit</summary><p>“Sell lower” means sell YES on the lower threshold and buy YES on both other legs. Each side crosses the archived bid or ask. A dash means at least one side lacks a price or enough displayed quantity. Ranked rows show the best net cash first. Fees assume one fill per leg under the general 7% quadratic schedule, rounded up to cents on each leg. Snapshots were collected sequentially. Actual fills and collateral usage are unobserved.</p></details>
+</section>
+<section data-title="Options comparison" hidden><h2>Would you pay 62¢ for YES?</h2>
+<p id="case-id"></p><div id="case-body" hidden>
+<p>The first estimate blends digital probabilities from adjacent expiries by wall time. The second blends raw SVI parameters using a variance clock estimated from hourly BTC returns. Both are risk-neutral estimates.</p>
+<div class="table-wrap"><table><thead><tr><th>Quantity</th><th>Value per $1 contract</th></tr></thead><tbody id="model"></tbody></table></div>
+<p id="hedge"></p><p>A vertical pays a ramp between its strikes. Kalshi pays a step on the final minute’s average BRTI. The two outcomes can diverge even when the entry prices look attractive.</p></div>
+<h3>Deribit calibration</h3><p id="fit-status"></p><div class="table-wrap"><table><thead><tr><th>Expiry</th><th>Filtered strikes</th><th>ATM volatility</th><th>IV RMSE (bps)</th></tr></thead><tbody id="slices"></tbody></table></div></section>
+<section data-title="Hedge risk" hidden><h2>What remains after hedging?</h2>
+<p>The first two shocks reprice a three-strike binary portfolio with a 90% call-spread hedge. The last three isolate its ATM leg. Each row is a hypothetical scenario in dollars.</p>
+<div class="table-wrap"><table><thead><tr><th>Shock</th><th>Unhedged P&amp;L</th><th>Hedged P&amp;L</th></tr></thead><tbody id="stress"></tbody></table></div></section>
+<section data-title="C++ replay" hidden><h2>How fast is the matching loop?</h2>
+<p id="bench"></p><div class="table-wrap"><table><thead><tr><th>Operation</th><th>Median batch mean (ns/op)</th><th>99th percentile batch mean (ns/op)</th></tr></thead><tbody id="lat"></tbody></table></div>
+<p>The replay uses a pre-generated message stream in memory. Latency measurements use 4,096 batches of 16 operations. The timer excludes feed parsing, network transport and order acknowledgments. Run <code>make bench</code> to measure your machine.</p></section>
+<section data-title="Trading exercise" hidden><h2>Price the missing leg</h2>
+<p>You can sell the lower threshold at 61¢ and buy the upper threshold at 55¢. Both settle on the same BRTI observation. How low must the bracket ask be for the three-leg trade to cover fees?</p>
+<label>Bracket ask <input type="range" min="1" max="10" value="7" id="ask"> <output id="ask-label"></output></label>
+<label>Contracts per leg <select id="game-size"><option>1</option><option>100</option></select></label>
+<p class="fact" id="game-result" aria-live="polite"></p><p>This counterfactual holds the other two prices fixed and assumes all three legs fill. In the archive, the bracket offered 100 at 7¢. The reverse trade faced a bid for just 0.10 contracts.</p></section>
+</main>
+<script id="payload" type="application/json">__DATA__</script>
+<script>
+'use strict';
+const data = JSON.parse(document.getElementById('payload').textContent);
+const el = id => document.getElementById(id);
+const text = (id,value) => { el(id).textContent=value; };
+const money = x => x.toLocaleString('en-US',{style:'currency',currency:'USD'});
+const cents = x => (100*x).toFixed(2)+'¢';
+const sections = [...document.querySelectorAll('main section')];
+const tabs = sections.map((section,i) => {
+  const b=document.createElement('button'); b.textContent=section.dataset.title;
+  b.setAttribute('aria-pressed',String(i===0));
+  b.onclick=()=>sections.forEach((s,j)=>{s.hidden=j!==i;tabs[j].setAttribute('aria-pressed',String(j===i));});
+  document.querySelector('nav').append(b); return b;
+});
+function row(id,values) {
+  const tr=el(id).insertRow();
+  for(const value of values) tr.insertCell().textContent=value;
+}
+text('capture',data.capture ? 'Archived '+data.capture.slice(0,16).replace('T',' ')+' UTC' : 'Archive unavailable');
+function showQuotes() {
+  const size=Number(el('size').value), filter=el('filter').value.trim().toUpperCase();
+  const s=(data.audit.summary||[]).find(x=>x.contracts_per_leg===size);
+  text('result',s ? s.positive_after_fees+' positive after fees · '+s.within_displayed_size+' of '+s.matched_directions+' directions had displayed size for '+size+' per leg.' : 'No matched contracts.');
+  const rs=(data.audit.rows||[]).filter(r=>r.size===size && [r.bracket,r.lower,r.upper].some(t=>t.includes(filter)));
+  rs.sort((a,b)=>(b.quote?.net_usd??-Infinity)-(a.quote?.net_usd??-Infinity));
+  el('quotes').replaceChildren();
+  for(const r of rs.slice(0,12)) row('quotes',[r.bracket,r.lower.split('-').pop(),r.upper.split('-').pop(),r.direction,r.quote?money(r.quote.fees_usd):'—',r.quote?money(r.quote.net_usd):'—']);
+  text('count','Showing '+Math.min(12,rs.length)+' of '+rs.length+' matching directions.');
+}
+el('size').onchange=showQuotes; el('filter').oninput=showQuotes; showQuotes();
+const c=data.case;
+text('case-id',c?c.ticker:'No matched headline contract in this archive.');
+if(c) {
+  el('case-body').hidden=false;
+  for(const [name,v] of [['Bid',c.venue_bid],['Ask',c.venue_ask],['Calendar probability blend',c.naive_cal_bl_fair],['Variance-clock SVI parameter blend',c.bl_fair],['Buy break-even · 1 contract',c.venue_ask+c.buy_fee_bps/10000],['Buy break-even · 100 in one fill',c.buy_break_even_100]]) row('model',[name,cents(v)]);
+  text('hedge','The nearest quoted Deribit vertical spans $'+c.pin_width_usd.toLocaleString()+' and settles '+c.clock_gap_hours+' hours apart from the binary. Its fee-adjusted indicative bid / ask is '+cents(c.exec_cs_bid)+' / '+cents(c.exec_cs_ask)+'.');
+}
+if(data.slices.length) {
+  const s=data.slices[0];
+  text('fit-status','Joint optimizer status · '+s.optimizer_message+'. '+(s.optimizer_converged?'':'Displayed estimates use the last iterate.'));
+}
+for(const s of data.slices) row('slices',[s.expiry_code,s.num_strikes,(100*s.atm_iv).toFixed(1)+'%',s.rmse_iv_bps.toFixed(1)]);
+for(const s of data.scenarios) row('stress',[s.shock_spec,money(s.unhedged_pnl),money(s.hedged_pnl)]);
+const lob=data.lob;
+text('bench',(lob.msgs_per_sec/1e6).toFixed(1)+'M synthetic messages/s on '+lob.platform+' · median of five 5M-message replays · '+lob.sizeof_order_node+'-byte order nodes.');
+for(const op of ['add','modify','cancel','match']) row('lat',[op,lob[op+'_p50_ns'].toFixed(1),lob[op+'_p99_ns'].toFixed(1)]);
+function exercise() {
+  const ask=Number(el('ask').value), n=Number(el('game-size').value);
+  // Prices are whole cents. Compute and round each leg fee in cents with integers.
+  const fee=p=>Math.ceil(7*n*p*(100-p)/10000);
+  const fees=fee(61)+fee(55)+fee(ask);
+  text('ask-label',ask+'¢');
+  text('game-result','Gross '+money(n*(61-55-ask)/100)+' · fees '+money(fees/100)+' · net '+money((n*(61-55-ask)-fees)/100));
+}
+el('ask').oninput=exercise;el('game-size').onchange=exercise;exercise();
+</script></body></html>
