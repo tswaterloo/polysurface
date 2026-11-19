@@ -17,4 +17,4 @@ dependencies = [
 where = ["src"]
 
 [tool.setuptools.package-data]
-polysurface = ["notebook.html"]
+polysurface = ["notebook.html", "notebook.js"]

@@ -18,6 +18,20 @@ For this exercise the fee in dollars is $\lceil100(0.07)n p(1-p)\rceil/100$ for 
 
 Try changing the bracket ask to 4¢ in the trading exercise. Before fees, the gross edge is 2¢ per set. Check both sizes and work out why that hypothetical improvement still falls short. Then try 1¢. Which size works? Check displayed size, timestamps and execution order before describing any positive number as attainable.
 
+## From one identity to every ticket in an expiry
+
+Suppose a ticket pays one dollar when the final index is below a strike. Call its state price $F(k)$. The difference $F(H)-F(L)$ prices the bracket between two strikes. An ask of 7¢ for the bracket implies $F(H) \le F(L)+0.07$. Draw an arrow from L to H labeled 0.07. A bid of 6¢ gives a reverse arrow labeled −0.06. Add monotonicity arrows and cash limits at the two tails. Quotes apply only to their stated side at the chosen size.
+
+A path adds inequalities. The cheapest path between two strikes gives the tightest upper bound implied by the other quotes. A cycle with negative total cost would say a state price is strictly less than itself. The quote edges identify the legs, and monotonicity accounts for payoff dominance. If every inequality is feasible, differences between consecutive state prices give a witness you can check by adding intervals. This is a price-consistency argument and needs no assumption about the next BTC return.
+
+**Whiteboard challenge.** Remove the $64,500–$64,749.99 bracket. Sell the lower threshold and buy the upper one, both in size 100. Net proceeds after fees are $59.33 − $56.74 = $2.59. Reverse those legs and the hedge costs $63.65 − $52.26 = $11.39. Divide each by 100. These are bounds obtained without looking at either original bracket quote.
+
+**Challenge the certificate.** In the quote audit, reduce the bracket's hypothetical ask to 2¢ and select a lot of 100. Buying the bracket costs $2.14 including fees. The two threshold legs bring in $2.59. All three fully filled legs would lock in $0.45 in every state. At a 3¢ ask the solver again finds a consistent distribution. At one contract even a 1¢ ask only breaks even on this package because each leg fee rounds up separately. The experiment changes the bracket to a one-sided offer, leaving the other tickets untouched.
+
+**Empirical check.** At size 100, 172 direction-observations had size on the three required sides across both captures. Of these, 134 also had two-sided quotes on every leg, so a midpoint comparison was possible. There were 35 positive apparent midpoint edges and zero positive crossed-price edges. Their maximum apparent edge was 1.5¢ per set. The observations share strikes and expiries. They cannot support a statistical estimate treating each direction as an independent trade.
+
+**Execution challenge.** In the replay, miss only the bracket at size 100. Outside the interval the thresholds offset and you keep $2.59. Inside it the short lower threshold loses $100 and total P&L is −$97.41. Reveal the official fixing only after choosing whether to take that risk. Official resolutions check the mapping between written rules and payoffs. A realized outcome cannot establish the quality of an ex-ante directional forecast.
+
 ## Why the options comparison answers a different question
 
 For a smooth European call-price curve under deterministic discounting, $-D^{-1}\partial C/\partial K$ gives risk-neutral survival at a strike and $D^{-1}\partial^2 C/\partial K^2$ gives the density. Adjacent listed call prices only approximate a slope. With a volatility smile, differentiating the call price includes a strike-dependent volatility term. The simple Black–Scholes digital using one constant IV misses that term.

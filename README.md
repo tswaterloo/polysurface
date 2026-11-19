@@ -1,6 +1,8 @@
 # Polysurface
 
-**When do three BTC event contracts have identical combined cash flows, and can you trade the difference?** Polysurface uses archived Kalshi quotes to answer that question before bringing in an options model. The core study runs offline with Python's standard library.
+**35 BTC trades looked profitable at midpoints. All 35 disappeared at the bid and ask, before fees.** Polysurface tests whether overlapping event contracts can be bought and sold for less than their settlement payoff. The study matches contract rules, screens actual quoted sizes, and checks later outcomes. Its graph solver produces a consistent set of state prices or returns the conflicting quote legs.
+
+[One-page research brief (PDF)](docs/Polysurface-research-brief.pdf) · [Standalone trade replay (download HTML and open in a browser)](docs/index.html) · [Interview walkthrough](docs/TRADER_MASTERCLASS_GUIDE.md)
 
 ## One trade you can check by hand
 
@@ -19,14 +21,24 @@ Selling the first ticket and buying the other two brings in 61¢ and costs 62¢.
 
 ## How often did the identity survive the spread?
 
-The audit matches primary settlement wording outside the strike predicate, secondary rules, close time, two-decimal rounding, and $1 payout. It found **312 bracket identities across three expiries** in the bundled capture. Each identity has two directions. The table counts a direction only when every required side shows a price and enough size.
+The audit matches primary settlement wording outside the strike predicate, secondary rules, close time, two-decimal rounding and $1 payout. Each bracket identity has two directions. At 100 contracts per leg:
 
-| Contracts per leg | Matched directions | All three sides have size | Positive after fees |
-| ---: | ---: | ---: | ---: |
-| 1 | 624 | 123 | 0 |
-| 100 | 624 | 91 | 0 |
+| UTC capture | Matched directions | All three sides have size | Also two-sided on all legs | Positive at midpoints¹ | Positive crossing¹ | Positive after fees, all sized |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Nov 17, 23:31 | 624 | 91 | 65 | 9 | 0 | 0 |
+| Nov 19, 07:02 | 252 | 81 | 69 | 26 | 0 | 0 |
 
-Fees assume a single fill on each leg under the general quadratic taker schedule, rounded up to the cent per leg. The REST responses were collected sequentially. These counts describe one cross-section and one family of trades. Partial fills would leave directional exposure. [Raw snapshot](artifacts/real_live_bundle.json) · [Audit code](src/polysurface/quote_audit.py)
+¹ Compared on the same 134 direction-observations with sufficient size on the required side and a valid two-sided quote on every leg. The largest favorable midpoint discrepancy was 1.5¢ per set. Both snapshots contain the November 20 expiry. Counts include repeated observations and complementary directions. Fees assume one fill per leg under the general 7% quadratic taker schedule. The REST quotes were collected sequentially. [Original capture](artifacts/real_live_bundle.json) · [Timestamped follow-up and official results](artifacts/observations/2026-11-19.json.gz)
+
+**What happened at settlement?** The exchange subsequently finalized two of the original closes. All **264 matched identities** agreed with the three official YES/NO results and with the reported BRTI fixing. These are 264 applications of the payoff rules to **two price observations**. The worked trade settled at $62,240.20. If the bracket had failed to fill, that particular outcome would have made $2.59, while a fixing inside the bracket would have lost $97.41. The replay lets you remove individual fills before revealing the outcome.
+
+## Can the rest of the book price a missing contract?
+
+Write $F(k)$ for the price of $1 paid when the rounded fixing is below $k$. A bracket on $[L,H)$ has state price $F(H)-F(L)$. An ask caps that difference. A bid puts a floor under it. Each inequality becomes a directed edge. Bellman–Ford either finds a negative-cost cycle or returns feasible values for $F$. Differences between successive values give nonnegative state weights that sum to one. Summing the weights inside a ticket independently checks the certificate against its quote.
+
+Across **five capture–expiry combinations**, all size-qualified quote sides were consistent even before fees, at both 1 and 100 contracts. This rules out a strictly positive guaranteed gain at those screened quotes under the static payout assumptions. The satisfying distribution need not be unique or predictive.
+
+Remove both quotes for the example bracket. At 100 per leg, shortest paths through the remaining quotes imply a **2.59¢ to 11.39¢** interval including hedge-leg fees. The two optimal paths each use the adjacent thresholds. The observed 6¢ / 7¢ bracket sits inside. [Exact decimal solver](src/polysurface/interval_book.py) · [Independent payoff and certificate tests](tests/test_research_archive.py)
 
 ## What changes when the hedge is a Deribit option?
 
@@ -39,9 +51,11 @@ The original saved fit gave **63.96¢**. A Linux rerun of the original calibrati
 Run from the repository root with Python 3.10 or newer.
 
 ```sh
-make study              # Archive time, coverage by size and both sides of the worked trade
+make study              # Both observations, midpoint comparison and resolution checks
 make serve              # Open http://localhost:8766 for the bundled interactive notebook
 ```
+
+To inspect every quote row and pricing certificate, run `PYTHONPATH=src python -m polysurface.research --full`. To record a new observation, run `PYTHONPATH=src python -m polysurface.capture /tmp/new-btc.json.gz` and replay it with `PYTHONPATH=src python -m polysurface.research --followup /tmp/new-btc.json.gz`. Each response retains its request URL and receipt time. New data is written to a fresh file.
 
 For the full pipeline, install CMake 3.16+, Make, a C++20 compiler, and the Python dependencies in a virtual environment.
 

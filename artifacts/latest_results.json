@@ -19,34 +19,34 @@
   "benchmarks": {
     "lob": {
       "num_messages": 5000000,
-      "elapsed_ms": 200.29601599999998,
-      "msgs_per_sec": 24963052.68498201,
-      "ns_per_msg": 40.0592032,
+      "elapsed_ms": 281.613179,
+      "msgs_per_sec": 17754850.88359448,
+      "ns_per_msg": 56.3226358,
       "add_p50_ns": 19.0,
-      "add_p99_ns": 34.12812500000001,
-      "add_p999_ns": 40.7175000000002,
+      "add_p99_ns": 35.875,
+      "add_p999_ns": 138.85281250001387,
       "cancel_p50_ns": 17.375,
-      "cancel_p99_ns": 28.0,
-      "cancel_p999_ns": 35.98531250000016,
-      "modify_p50_ns": 9.375,
-      "modify_p99_ns": 15.628125000000011,
-      "match_p50_ns": 24.125,
-      "match_p99_ns": 37.759375000000034,
+      "cancel_p99_ns": 29.134375000000034,
+      "cancel_p999_ns": 1283.5037500002306,
+      "modify_p50_ns": 8.9375,
+      "modify_p99_ns": 16.381250000000023,
+      "match_p50_ns": 23.5625,
+      "match_p99_ns": 41.471875000000125,
       "checksum": 86962014,
       "sizeof_order_node": 32,
       "throughput_runs": [
-        24963052.68498201,
-        24755892.17341429,
-        25283889.790113475,
-        23813860.313486893,
-        25203602.5142267
+        14660081.670728583,
+        9936507.110673789,
+        17754850.88359448,
+        23537838.864851,
+        23754324.866788357
       ],
       "platform": "Linux x86_64"
     },
-    "svi_200_us": 57.01276100000996,
-    "svi_ns_per_strike": 285.0638050000498,
+    "svi_200_us": 61.89613900005497,
+    "svi_ns_per_strike": 309.48069500027486,
     "frank_wolfe": {
-      "fw_away_us": 342.91,
+      "fw_away_us": 355.051,
       "fw_away_iters": 500,
       "fw_away_kl": 0.0020761427256040413,
       "fw_away_gap": 1.6747630593276497e-07,
@@ -1057,10 +1057,10 @@
         0.007373817977399678,
         0.006853005180315822
       ],
-      "slsqp_us": 14284.644999975171,
+      "slsqp_us": 15313.889000026393,
       "slsqp_kl": 0.00207614272559173,
       "kl_parity_abs_diff": 1.23113325090074e-14,
-      "speedup_vs_slsqp": 41.65712577637039
+      "speedup_vs_slsqp": 43.13151913394525
     }
   },
   "empirical_svi": {
@@ -15463,7 +15463,7 @@
         },
         {
           "lower": "KXBTCD-26NOV1719-T73199.99",
-          "upper": "KXBTC-26NOV1719-T73299.99",
+          "upper": "KXBTCD-26NOV1719-T73299.99",
           "bracket": "KXBTC-26NOV1719-B73250",
           "direction": "buy lower",
           "size": 1,
@@ -15471,7 +15471,7 @@
         },
         {
           "lower": "KXBTCD-26NOV1719-T73199.99",
-          "upper": "KXBTC-26NOV1719-T73299.99",
+          "upper": "KXBTCD-26NOV1719-T73299.99",
           "bracket": "KXBTC-26NOV1719-B73250",
           "direction": "buy lower",
           "size": 100,
@@ -15479,7 +15479,7 @@
         },
         {
           "lower": "KXBTCD-26NOV1719-T73199.99",
-          "upper": "KXBTC-26NOV1719-T73299.99",
+          "upper": "KXBTCD-26NOV1719-T73299.99",
           "bracket": "KXBTC-26NOV1719-B73250",
           "direction": "sell lower",
           "size": 1,
@@ -15487,7 +15487,7 @@
         },
         {
           "lower": "KXBTCD-26NOV1719-T73199.99",
-          "upper": "KXBTC-26NOV1719-T73299.99",
+          "upper": "KXBTCD-26NOV1719-T73299.99",
           "bracket": "KXBTC-26NOV1719-B73250",
           "direction": "sell lower",
           "size": 100,
@@ -18474,7 +18474,7 @@
         },
         {
           "lower": "KXBTCD-26NOV1817-T73499.99",
-          "upper": "KXBTC-26NOV1817-T73749.99",
+          "upper": "KXBTCD-26NOV1817-T73749.99",
           "bracket": "KXBTC-26NOV1817-B73625",
           "direction": "buy lower",
           "size": 1,
@@ -18482,7 +18482,7 @@
         },
         {
           "lower": "KXBTCD-26NOV1817-T73499.99",
-          "upper": "KXBTC-26NOV1817-T73749.99",
+          "upper": "KXBTCD-26NOV1817-T73749.99",
           "bracket": "KXBTC-26NOV1817-B73625",
           "direction": "buy lower",
           "size": 100,
@@ -18490,7 +18490,7 @@
         },
         {
           "lower": "KXBTCD-26NOV1817-T73499.99",
-          "upper": "KXBTC-26NOV1817-T73749.99",
+          "upper": "KXBTCD-26NOV1817-T73749.99",
           "bracket": "KXBTC-26NOV1817-B73625",
           "direction": "sell lower",
           "size": 1,
@@ -18498,7 +18498,7 @@
         },
         {
           "lower": "KXBTCD-26NOV1817-T73499.99",
-          "upper": "KXBTC-26NOV1817-T73749.99",
+          "upper": "KXBTCD-26NOV1817-T73749.99",
           "bracket": "KXBTC-26NOV1817-B73625",
           "direction": "sell lower",
           "size": 100,
@@ -20415,7 +20415,7 @@
         },
         {
           "lower": "KXBTCD-26NOV2017-T80499.99",
-          "upper": "KXBTC-26NOV2017-T80999.99",
+          "upper": "KXBTCD-26NOV2017-T80999.99",
           "bracket": "KXBTC-26NOV2017-B80750",
           "direction": "buy lower",
           "size": 1,
@@ -20423,7 +20423,7 @@
         },
         {
           "lower": "KXBTCD-26NOV2017-T80499.99",
-          "upper": "KXBTC-26NOV2017-T80999.99",
+          "upper": "KXBTCD-26NOV2017-T80999.99",
           "bracket": "KXBTC-26NOV2017-B80750",
           "direction": "buy lower",
           "size": 100,
@@ -20431,7 +20431,7 @@
         },
         {
           "lower": "KXBTCD-26NOV2017-T80499.99",
-          "upper": "KXBTC-26NOV2017-T80999.99",
+          "upper": "KXBTCD-26NOV2017-T80999.99",
           "bracket": "KXBTC-26NOV2017-B80750",
           "direction": "sell lower",
           "size": 1,
@@ -20439,7 +20439,7 @@
         },
         {
           "lower": "KXBTCD-26NOV2017-T80499.99",
-          "upper": "KXBTC-26NOV2017-T80999.99",
+          "upper": "KXBTCD-26NOV2017-T80999.99",
           "bracket": "KXBTC-26NOV2017-B80750",
           "direction": "sell lower",
           "size": 100,
@@ -20603,7 +20603,7 @@
         "num_contracts": 7,
         "num_valid_states": 17,
         "kl_divergence": -1.317378065481244e-16,
-        "fw_elapsed_us": 44.683,
+        "fw_elapsed_us": 58.856,
         "arb_found": false,
         "l2_violation": 0.0,
         "implied_fwd_dec60_given_surv_nov": 0.366412213675434
@@ -20641,7 +20641,7 @@
       "num_states": 14,
       "sum_brackets_mids": 0.685,
       "kl_divergence": 0.0023260678246575426,
-      "fw_elapsed_us": 346.106,
+      "fw_elapsed_us": 85.818,
       "arb_found": false,
       "min_state_payout": 0.0,
       "l2_violation": 5.86078305339788e-10,
@@ -20841,7 +20841,7 @@
       "sum_mids": 1.0110000000000001,
       "sum_asks": 1.019,
       "kl_divergence": 0.0004518180076626906,
-      "fw_elapsed_us": 24.23,
+      "fw_elapsed_us": 24.055,
       "arb_found": true,
       "min_state_payout": 0.0005999960034558383,
       "l2_violation": 0.0013416407864998865,
@@ -20899,7 +20899,7 @@
       "num_states": 14,
       "sum_brackets_mids": 0.685,
       "kl_divergence": 0.0023260678246575426,
-      "fw_elapsed_us": 346.106,
+      "fw_elapsed_us": 85.818,
       "arb_found": false,
       "min_state_payout": 0.0,
       "l2_violation": 5.86078305339788e-10,

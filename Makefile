@@ -8,7 +8,7 @@ build:
 	cmake --build $(BUILD_DIR) -j
 
 study:
-	PYTHONPATH=src $(PYTHON) -m polysurface.quote_audit
+	PYTHONPATH=src $(PYTHON) -m polysurface.research
 
 test: build
 	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -v

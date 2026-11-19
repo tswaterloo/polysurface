@@ -10,7 +10,7 @@ import re
 
 ARCHIVE = Path(__file__).resolve().parents[2] / "artifacts" / "real_live_bundle.json"
 CENT = Decimal("0.01")
-PREDICATE = re.compile(r"is (above|between) (\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))? at ")
+PREDICATE = re.compile(r"is (above|below|between) (\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))? at ")
 
 
 def _fee(contracts: int, price: Decimal) -> Decimal:
@@ -22,7 +22,7 @@ def kalshi_taker_fee_usd(contracts: int, price_prob: float) -> float:
     return float(_fee(contracts, Decimal(str(price_prob))))
 
 
-def _settlement(market):
+def settlement_interval(market):
     # Require the two-decimal BRTI convention and identical wording outside the predicate.
     rules = market.get("rules_primary") or ""
     match = PREDICATE.search(rules)
@@ -32,14 +32,16 @@ def _settlement(market):
             or not market.get("close_time") or market.get("status") != "active"):
         return None
     kind, lo, hi = match.groups()
-    if kind == "above" and market.get("strike_type") == "greater":
-        boundary = (Decimal(lo) + CENT,)
+    if kind == "below" and market.get("strike_type") == "less":
+        boundary = (Decimal("-Infinity"), Decimal(lo))
+    elif kind == "above" and market.get("strike_type") == "greater":
+        boundary = (Decimal(lo) + CENT, Decimal("Infinity"))
     elif kind == "between" and market.get("strike_type") == "between" and hi:
         boundary = (Decimal(lo), Decimal(hi) + CENT)
     else:
         return None
-    return (market["close_time"], PREDICATE.sub("is [condition] at ", rules),
-            market.get("rules_secondary")), boundary
+    terms = (market["close_time"], PREDICATE.sub("is [condition] at ", rules), market.get("rules_secondary"))
+    return terms, boundary
 
 
 def _quote(legs, size):
@@ -68,14 +70,17 @@ def audit_brackets(bundle: dict, sizes: tuple[int, ...] = (1, 100)) -> list[dict
     brackets = []
     for event in bundle.get("kalshi", {}).get("events", []):
         for market in event.get("markets", []):
-            key = _settlement(market)
-            if key is None:
+            match = settlement_interval(market)
+            if match is None:
                 continue
-            terms, strikes = key
-            if len(strikes) == 1:
-                thresholds[terms, strikes[0]] = market
-            else:
-                brackets.append((terms, strikes, market))
+            terms, (lo, hi) = match
+            # The range series can have a duplicate upper-tail ticket. Always quote the
+            # dedicated threshold series for this three-leg benchmark, regardless of page order.
+            if hi.is_infinite() and market["ticker"].startswith("KXBTCD-"):
+                thresholds[terms, lo] = market
+            elif lo.is_finite() and hi.is_finite():
+                brackets.append((terms, (lo, hi), market))
+
 
     rows = []
     for terms, (lo, hi), bracket in brackets:
