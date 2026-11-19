@@ -1,0 +1,13 @@
+diff --git a/cpp/src/ftr_monte_carlo.cpp b/cpp/src/ftr_monte_carlo.cpp
+index 8650291..e4c6cf7 100644
+--- a/cpp/src/ftr_monte_carlo.cpp
++++ b/cpp/src/ftr_monte_carlo.cpp
+@@ -203,7 +203,7 @@ void run_ftr_monte_carlo(
+         }
+     };
+ 
+-    if (workers == 1) {
++    if (false && workers == 1) {
+         worker_fn(0, n_scenarios);
+         return;
+     }

@@ -1,0 +1,31 @@
+test_bgk_discrete_continuity_shift_vs_continuous_barrier (test_desk_greeks_and_slv.TestDeskGreeksAndCredibility.test_bgk_discrete_continuity_shift_vs_continuous_barrier) ... ok
+test_credible_walkforward_ablation_sharpe_bounds (test_desk_greeks_and_slv.TestDeskGreeksAndCredibility.test_credible_walkforward_ablation_sharpe_bounds) ... ok
+test_live_deribit_call_spread_sub_super_ordering (test_desk_greeks_and_slv.TestDeskGreeksAndCredibility.test_live_deribit_call_spread_sub_super_ordering) ... ok
+test_pin_gamma_sign_flip_skew_vanna_and_tail_hedging (test_desk_greeks_and_slv.TestDeskGreeksAndCredibility.test_pin_gamma_sign_flip_skew_vanna_and_tail_hedging) ... ok
+test_kl_bregman_matches_slsqp_and_satisfies_frechet_bounds (test_frank_wolfe_polytope.TestFrankWolfePolytope.test_kl_bregman_matches_slsqp_and_satisfies_frechet_bounds) ... ok
+test_l2_depth_and_legging_sizer_concavity (test_frank_wolfe_polytope.TestFrankWolfePolytope.test_l2_depth_and_legging_sizer_concavity) ... ok
+test_separating_hyperplane_strictly_positive_all_states_arb (test_frank_wolfe_polytope.TestFrankWolfePolytope.test_separating_hyperplane_strictly_positive_all_states_arb) ... ok
+test_bayesian_posterior_martingale_property (test_glosten_milgrom_mm.TestGlostenMilgromMM.test_bayesian_posterior_martingale_property)
+Exact Bayes posterior must satisfy E[pi_{t+1} | F_t] == pi_t for any prior/alpha/psi. ... ok
+test_c_l3_mm_outperforms_naive_mid_under_toxic_flow (test_glosten_milgrom_mm.TestGlostenMilgromMM.test_c_l3_mm_outperforms_naive_mid_under_toxic_flow) ... ok
+test_spread_monotonicity_and_inventory_skew (test_glosten_milgrom_mm.TestGlostenMilgromMM.test_spread_monotonicity_and_inventory_skew) ... ok
+test_kalshi_quadratic_taker_fee_formula (test_live_empirical_bundle.TestLiveEmpiricalBundle.test_kalshi_quadratic_taker_fee_formula) ... ok
+test_live_mainnet_bundle_calibration_and_polytope (test_live_empirical_bundle.TestLiveEmpiricalBundle.test_live_mainnet_bundle_calibration_and_polytope) ... ok
+test_fifo_priority_and_modify_rules (test_lob_invariants.TestLobInvariants.test_fifo_priority_and_modify_rules) ... ok
+test_ioc_and_fok_execution_semantics (test_lob_invariants.TestLobInvariants.test_ioc_and_fok_execution_semantics) ... ok
+test_mass_add_cancel_backward_shift_conservation (test_lob_invariants.TestLobInvariants.test_mass_add_cancel_backward_shift_conservation)
+Exercise 120,000 arbitrary 64-bit order IDs with Knuth backward-shift cancel & conservation. ... ok
+test_native_throughput_and_node_size (test_lob_invariants.TestLobInvariants.test_native_throughput_and_node_size) ... ok
+test_post_only_and_uncrossed_book (test_lob_invariants.TestLobInvariants.test_post_only_and_uncrossed_book) ... ok
+test_breeden_litzenberger_finite_diff_parity_and_moments (test_svi_density.TestSviDensityInvariants.test_breeden_litzenberger_finite_diff_parity_and_moments) ... ok
+test_digital_skew_correction_sign_physics (test_svi_density.TestSviDensityInvariants.test_digital_skew_correction_sign_physics)
+At ATM (d2 approx 0), negative skew slope dw/dk < 0 increases digital call survival above Phi(d2). ... ok
+test_durrleman_and_calendar_no_arbitrage (test_svi_density.TestSviDensityInvariants.test_durrleman_and_calendar_no_arbitrage) ... ok
+test_empirical_snapshots_integrity (test_walkforward_no_leakage.TestWalkforwardNoLeakage.test_empirical_snapshots_integrity) ... ok
+test_future_corruption_produces_zero_diff_on_prior_oos (test_walkforward_no_leakage.TestWalkforwardNoLeakage.test_future_corruption_produces_zero_diff_on_prior_oos)
+Corrupting Days 60..89 violently (5x spot jumps, inverted PM books, extreme alphas) ... ok
+
+----------------------------------------------------------------------
+Ran 22 tests in 20.459s
+
+OK

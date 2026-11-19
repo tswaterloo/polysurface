@@ -1,0 +1,9 @@
+[1/7] Building CXX object CMakeFiles/polysurface_core.dir/cpp/src/c_api.cpp.obj
+[2/7] Building CXX object CMakeFiles/polysurface_core.dir/cpp/src/svi_surface.cpp.obj
+[3/7] Building CXX object CMakeFiles/polysurface_bench.dir/cpp/src/bench_main.cpp.obj
+[4/7] Building CXX object CMakeFiles/polysurface_core.dir/cpp/src/frank_wolfe_arb.cpp.obj
+[5/7] Building CXX object CMakeFiles/polysurface_core.dir/cpp/src/lob_engine.cpp.obj
+[6/7] Linking CXX shared library libpolysurface_core.dll
+lto-wrapper.exe: warning: using serial compilation of 2 LTRANS jobs
+lto-wrapper.exe: note: see the '-flto' option documentation for more information
+[7/7] Linking CXX executable polysurface_bench.exe
