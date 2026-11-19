@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "polysurface"
 version = "1.0.0"
-description = "C++20 Intrusive L3 LOB, Arbitrage-Free SVI & Breeden-Litzenberger Event Surface, Frank-Wolfe Marginal Polytope Arbitrage & Glosten-Milgrom Market Maker"
+description = "BTC event-contract replication and execution research with C++20 and Python"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -15,3 +15,6 @@ dependencies = [
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+polysurface = ["notebook.html", "notebook.js"]

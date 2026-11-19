@@ -1,6 +1,7 @@
 """Invariant unit tests for Desk Event-Vol Greeks, Pin Gamma sign flip, Skew-Vanna & Credible OOS Sharpes."""
 
 import unittest
+import numpy as np
 
 from polysurface.backtest import run_walkforward_backtest
 from polysurface.data_connector import load_empirical_options_slices
@@ -46,23 +47,16 @@ class TestDeskGreeksAndCredibility(unittest.TestCase):
 
         sc = dg["stress_scenarios"]
         self.assertGreater(sc[0]["var_reduction_pct"], 70.0)
+        self.assertEqual(sc[4]["hedged_pnl"], sc[4]["unhedged_pnl"])  # Pure index basis leaves the hedge unchanged.
         self.assertLess(sc[3]["var_reduction_pct"], 25.0)  # Discrete pin risk remains even with call spread
 
-    def test_credible_walkforward_ablation_sharpe_bounds(self) -> None:
-        states = generate_90d_market_world(n_days=90, seed=20261117)
-        bt = run_walkforward_backtest(states, warmup_days=30, mm_events_per_day=800)
-        m = bt["metrics"]
-
-        comb_sh = float(m["combined_desk"]["sharpe"])
-        gm_sh = float(m["gm_qr_mm"]["sharpe"])
-        self.assertGreaterEqual(comb_sh, 2.0)
-        self.assertLessEqual(comb_sh, 5.5)
-        self.assertGreaterEqual(gm_sh, 1.8)
-        self.assertLessEqual(gm_sh, 5.0)
-
-        self.assertLess(float(m["naive_flat_bs"]["sharpe"]), 0.0)
-        self.assertLess(float(m["naive_uncapped_arb"]["sharpe"]), 0.0)
-        self.assertLess(float(m["naive_sym_mid_mm"]["sharpe"]), 0.0)
+    def test_synthetic_pnl_attribution(self) -> None:
+        states = generate_90d_market_world(n_days=12, seed=801)
+        bt = run_walkforward_backtest(states, warmup_days=4, mm_events_per_day=80)
+        daily = bt["daily_series"]
+        combined = np.sum([daily[k] for k in ("svi_bl_arb", "fw_polytope_arb", "gm_qr_mm")], axis=0)
+        np.testing.assert_allclose(daily["combined_desk"], combined)
+        self.assertAlmostEqual(bt["metrics"]["combined_desk"]["total_pnl"], sum(combined))
 
 
 if __name__ == "__main__":

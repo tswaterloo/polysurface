@@ -1,133 +1,73 @@
-# Polysurface: Cross-Venue Volatility Surfaces, Prediction Markets & C++20 Order Book
+# Polysurface
 
-Polysurface connects European options volatility surfaces to binary event contracts and order books. It calibrates implied probability distributions from Deribit options, prices binary and one-touch barrier contracts on Kalshi and Polymarket, and tests execution strategies using an intrusive C++20 limit order book.
+**35 BTC trades looked profitable at midpoints. All 35 disappeared at the bid and ask, before fees.** Polysurface tests whether overlapping event contracts can be bought and sold for less than their settlement payoff. The study matches contract rules, screens actual quoted sizes, and checks later outcomes. Its graph solver produces a consistent set of state prices or returns the conflicting quote legs.
 
-The project pairs mathematical pricing with real market data to investigate where naive arbitrage models fail in practice:
-- **Intraday variance dynamics:** Why calendar-interpolating digital options creates phantom arbitrage when market activity concentrates in specific trading hours.
-- **Barrier pricing on prediction markets:** Why flat Black-Scholes and pure local volatility fail on one-touch contracts, and how an SLV mixture model matches market prices.
-- **Order book microstructure:** Why fixed-spread market makers are adversely selected during news events, and how Bayesian flow updates protect resting quotes.
+[One-page research brief (PDF)](docs/Polysurface-research-brief.pdf) · [Standalone trade replay (download HTML and open in a browser)](docs/index.html) · [Interview walkthrough](docs/TRADER_MASTERCLASS_GUIDE.md)
 
-An interactive zero-dependency browser cockpit is included at [`docs/index.html`](docs/index.html) (or run `make serve` to view locally at `http://localhost:8766`).
+## One trade you can check by hand
 
----
+At the November 17 capture, three contracts referred to the same November 18 observation of the BTC Real-Time Index (BRTI), rounded to cents. A ticket paying $1 at or above $64,500 is worth exactly the same at settlement as these two tickets together:
 
-## 1. Live Market Findings
+- $1 if the index finishes from $64,500 through $64,749.99.
+- $1 if it finishes at or above $64,750.
 
-The analysis below uses real snapshots from Deribit (958 BTC options at $64,912 spot), Kalshi (`KXBTCD` and `KXBTC`), and Polymarket order books, captured in [`artifacts/real_live_bundle.json`](artifacts/real_live_bundle.json).
+| YES contract | Bid | Ask |
+| --- | ---: | ---: |
+| At or above $64,500 | 61¢ | 62¢ |
+| $64,500 through $64,749.99 | 6¢ | 7¢ |
+| At or above $64,750 | 54¢ | 55¢ |
 
-### The Nov 18 $64,500 Phantom Arbitrage
+Selling the first ticket and buying the other two brings in 61¢ and costs 62¢. Settlement cash flows cancel in every state. One of each loses **6¢ after fees**. At 100 of each, the displayed size supports a **$4.87 loss**, including $3.87 in fees. Reversing the trade runs into a different constraint. The 6¢ bid on the bracket is for **0.10 contracts**.
 
-A naive scanner comparing Deribit options to Kalshi's `KXBTCD-26NOV1817-T64499.99` contract ($64,500 or above at 22:00 UTC) appears to find an immediate trading opportunity. Interpolating digital survival probabilities between Deribit's Nov 18 and Nov 19 expiries yields a modeled probability of 66.70%, well above Kalshi's 61¢ / 62¢ screen price. Even after accounting for Kalshi's 200 bps taker fee, the scanner signals a 270 bps edge.
+## How often did the identity survive the spread?
 
-In live execution, this edge does not exist:
+The audit matches primary settlement wording outside the strike predicate, secondary rules, close time, two-decimal rounding and $1 payout. Each bracket identity has two directions. At 100 contracts per leg:
 
-1. **Convexity and variance-time interpolation:** Digital option survival $P(S_T > K) = \Phi(d_2)$ is nonlinear in total variance $w = \sigma^2 T$. Linearly blending probabilities across dates averages endpoints in probability space rather than solving the heat equation in variance space. Furthermore, BTC volatility is not evenly distributed across the day. Deribit perpetual tape data shows that 15:00 UTC (US equity open) generates 3.16x average hourly variance, while overnight Asian hours generate only 0.23x. Calibrating total variance along the empirical intraday variance curve moves fair value from 66.70% to 63.96%. After subtracting Kalshi's 200 bps taker fee, the net edge is -3.5 bps.
-2. **Replication bounds from listed spreads:** Deribit inverse calls pay $\max(S_T - K, 0) / S_T$ in BTC, which settles to $\max(S_T - K, 0)$ in USD when converted at settlement. Constructing an inverse call spread on Deribit with strikes at $64,000 and $65,000 creates a USD payoff bounded by exchange fees. When crossing actual two-sided quotes on Deribit, the spread trades at 51.3¢ bid / 72.0¢ ask, wide enough to absorb any apparent discrepancy with Kalshi. There is no locked riskless arbitrage across matched strikes.
+| UTC capture | Matched directions | All three sides have size | Also two-sided on all legs | Positive at midpoints¹ | Positive crossing¹ | Positive after fees, all sized |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Nov 17, 23:31 | 624 | 91 | 65 | 9 | 0 | 0 |
+| Nov 19, 07:02 | 252 | 81 | 69 | 26 | 0 | 0 |
 
-### Pricing Polymarket One-Touch Barriers with SLV
+¹ Compared on the same 134 direction-observations with sufficient size on the required side and a valid two-sided quote on every leg. The largest favorable midpoint discrepancy was 1.5¢ per set. Both snapshots contain the November 20 expiry. Counts include repeated observations and complementary directions. Fees assume one fill per leg under the general 7% quadratic taker schedule. The REST quotes were collected sequentially. [Original capture](artifacts/real_live_bundle.json) · [Timestamped follow-up and official results](artifacts/observations/2026-11-19.json.gz)
 
-Polymarket's "Will Bitcoin dip to $K" contracts pay $1 if Binance 1-minute lows touch $K before expiration. Under the reflection principle with zero drift, an American one-touch probability is roughly 2.5x to 4.9x higher than a European digital put probability.
+**What happened at settlement?** The exchange subsequently finalized two of the original closes. All **264 matched identities** agreed with the three official YES/NO results and with the reported BRTI fixing. These are 264 applications of the payoff rules to **two price observations**. The worked trade settled at $62,240.20. If the bracket had failed to fill, that particular outcome would have made $2.59, while a fixing inside the bracket would have lost $97.41. The replay lets you remove individual fills before revealing the outcome.
 
-Evaluating 7 live Polymarket barrier contracts (strikes from $45k to $62.5k across November and December) shows that standard models miss market pricing:
-- Flat ATM volatility (38.4% on Dec 25) prices the Dec $45k dip at 0.7¢, far below the market quote of 7.3¢ (660 bps root-mean-square error across the curve).
-- Pure local volatility using SVI put-wing volatility (65.1%) overshoots in the other direction, pricing the contract at 12.6¢ (449 bps RMSE), because deterministic local volatility assumes spot encounters elevated wing volatility continuously along the entire path.
+## Can the rest of the book price a missing contract?
 
-Blending ATM and wing volatility through a Stochastic-Local-Volatility (SLV) mixture $P_{\text{SLV}} = (1-\lambda) P_{\text{Flat}} + \lambda P_{\text{Wing}}$ yields a calibrated weight of $\hat{\lambda} = 0.613$. Incorporating the Broadie-Glasserman-Kou correction for 1-minute discrete sampling ($B_{\text{eff}} = B \exp(-0.5826\sigma\sqrt{\Delta t})$) cuts out-of-sample leave-one-out cross-validation error to 267 bps across the 7 live contracts (Dec $45k$ prices at 8.0¢ vs. 7.3¢ market).
+Write $F(k)$ for the price of $1 paid when the rounded fixing is below $k$. A bracket on $[L,H)$ has state price $F(H)-F(L)$. An ask caps that difference. A bid puts a floor under it. Each inequality becomes a directed edge. Bellman–Ford either finds a negative-cost cycle or returns feasible values for $F$. Differences between successive values give nonnegative state weights that sum to one. Summing the weights inside a ticket independently checks the certificate against its quote.
 
-A 7x17 stopping-time polytope solved in C++ confirms that pathwise monotonicity ($\min_{t \le T_{\text{Dec}}} S_t \le \min_{t \le T_{\text{Nov}}} S_t$) is satisfied across all contract pairs without arbitrage violations.
+Across **five capture–expiry combinations**, all size-qualified quote sides were consistent even before fees, at both 1 and 100 contracts. This rules out a strictly positive guaranteed gain at those screened quotes under the static payout assumptions. The satisfying distribution need not be unique or predictive.
 
-### Kalshi 50-Bracket Ask Overround & Adverse Selection
+Remove both quotes for the example bracket. At 100 per leg, shortest paths through the remaining quotes imply a **2.59¢ to 11.39¢** interval including hedge-leg fees. The two optimal paths each use the adjacent thresholds. The observed 6¢ / 7¢ bracket sits inside. [Exact decimal solver](src/polysurface/interval_book.py) · [Independent payoff and certificate tests](tests/test_research_archive.py)
 
-Kalshi's 50-bracket BTC market (`KXBTC-26NOV2017`) trades with a bid sum of $0.58 and an ask sum of $1.40. The 40% overround on the ask side is not caused by irrational market makers, but by minimum tick sizes on inactive wings. 
+## What changes when the hedge is a Deribit option?
 
-The 16 core brackets near the money trade at active quotes summing to $0.58 bid / $0.95 ask. The remaining 34 tail brackets trade at the exchange minimum tick of 1¢ to 2¢ with zero bids. Buying the entire tail costs 45¢ in asks plus 34¢ in rounded taker fees (79¢ total) for contracts whose Deribit implied probability is only 14.3%. This creates an 81.9% expected loss for retail takers sweeping the tail, while passive liquidity providers post 99¢ NO orders to capture edge while bearing bounded tail-jump risk.
+The same 62¢ Kalshi ask breaks even at **64.00¢** for one ticket and **63.65¢** per ticket for a single 100-lot fill. Those are cash costs. The option-implied probability depends on the fitted smile and how its parameters are interpolated to the Kalshi close.
 
-Order flow on BTC-PERP also highlights the risk of fixed-spread quoting. Naive mean-reversion over 6-hour windows lost $365.50 per $1k traded during news-driven momentum periods. In order book simulations with competing passive queues:
-- An Avellaneda-Stoikov quoting model lost $26.02, as it lowered bids to shed long inventory precisely while informed participants were buying on positive drift.
-- A Glosten-Milgrom model with Bayesian flow updates and VPIN volume-synchronicity made +$11.39 by pulling stale quotes (202 cancels) and restricting maximum inventory to 66 contracts versus 152 for Avellaneda-Stoikov.
+The original saved fit gave **63.96¢**. A Linux rerun of the original calibration on the same inputs gave **64.11¢**. The joint optimizer reached its iteration limit in that rerun. The two estimates straddle the one-lot break-even, so the fitted margin is too fragile to motivate a trade here. Both fits are estimates under a pricing measure. The closest quoted $64k–$65k call spread pays on a ramp and expires at 08:00 UTC, ten hours **after** the binary's 22:00 UTC observation. Buying the ticket and selling the spread leaves exposure to a subsequent BTC move and an index mismatch. [Original saved result](https://github.com/tswaterloo/polysurface/blob/d24d746/artifacts/latest_results.json) · [Current results and software versions](artifacts/latest_results.json)
 
----
+## Reproduce
 
-## 2. Risk Profiles & Greeks
+Run from the repository root with Python 3.10 or newer.
 
-The table below shows Greeks and stress scenarios for a 3-strike binary ladder ($62.75k, $65.25k, $67.75k) calibrated to Dec 25 Deribit SVI, compared to a book hedged with static vanilla call spreads:
-
-| Metric / Scenario | Unhedged Binary Book | Hedged with Call Spreads | Risk Reduction | Structural Insight |
-| :--- | :---: | :---: | :---: | :--- |
-| **Spot Delta** ($ / +$1k) | +$5,336 | +$637 | 88.1% | Call spreads neutralize broad directional moves |
-| **Digital Pin Gamma** ($ / ($1k)²) | Flips from +$711 to -$537 | Residual near strike | Sign flip at strike | Digital gamma changes sign at $K$, making exact hedging impossible |
-| **Skew-Vanna** ($ / -0.05 $\rho$) | +$618 | +$82 | 86.8% | Digital contracts have minimal parallel vega at ATM, but high sensitivity to smile slope |
-| **-12% Spot Crash with Skew** | -$47,439 | -$6,130 | 87.1% | Vanilla spreads protect against broad market drawdowns |
-| **+10% Spot Squeeze** | +$9,030 | +$217 | 97.6% | Call spreads cap upside variance cleanly |
-| **14-Hour Clock Gap (08Z to 22Z)** | -$51,151 | -$22,063 | 56.9% | Differing expiry times between exchanges leave intraday basis risk |
-| **Terminal Pin Corridor (Spot = K - $150)** | -$51,151 | -$48,397 | 5.4% | Spreads settle near 48¢ while digitals settle to zero, leaving pin risk unhedged |
-| **BRTI vs. Deribit 45 bps Basis** | -$2,718 | -$1,495 | 45.0% | Index settlement calculation differences introduce small basis risk |
-
----
-
-## 3. C++20 Order Book & Performance Benchmarks
-
-Measured on Apple Silicon arm64 (Release build with link-time optimization):
-
-| Component | Benchmark Metric | Result | Design Notes |
-| :--- | :--- | :--- | :--- |
-| **Intrusive L3 Order Book** | Replay throughput | 44.8M msgs/sec (22.3 ns/msg) | 32-byte order nodes, two per cache line; contiguous pre-allocated arena |
-| **Order Operations** | Cancel latency (p50 / p99) | 5.2 ns / 7.8 ns | Single-probe Fibonacci hashing with Knuth backward-shift deletion |
-| | Modify latency (p50 / p99) | 2.6 ns / 5.2 ns | In-place volume reduction preserves queue position; increases lose priority |
-| | Add latency (p50 / p99) | 10.4 ns / 26.1 ns | Constant-time BBO lookup via 64-bit `countl_zero` / `countr_zero` bitsets |
-| **SVI Volatility Surface** | 200-strike density evaluation | 11.4 µs (57.1 ns/strike) | Hoisted surface parameters, closed-form Breeden-Litzenberger derivatives |
-| **Frank-Wolfe Polytope** | 24x32 KL Bregman projection | 379.8 µs (19.9x vs. SciPy) | Stack-allocated scratch space, column-major layout, zero-log Newton starting point |
-
-All order operations support post-only, IOC with partial fills, and atomic fill-or-kill depth checks without dynamic memory allocation on the hot path.
-
----
-
-## 4. Controlled Walk-Forward Backtest
-
-The walk-forward evaluation uses a 60-day causal window (Days 0–29 warmup, Days 30–89 out-of-sample) incorporating exchange fees (45 bps Polymarket, quadratic Kalshi), settlement clock-gap basis, queue competition, and depth slippage:
-
-| Strategy / Benchmark | Out-of-Sample PnL | Sharpe | Sortino | Max Drawdown | Win Rate |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **Combined Desk Model** | +$62,109.64 | 4.63 | 9.99 | $11,845.10 | 75.0% |
-| **Sleeve A: SVI & BL Skew** | +$28,859.99 | 2.86 | 4.91 | $12,875.76 | 75.0% |
-| *Benchmark: Naive Flat Black-Scholes* | -$84,564.56 | -4.33 | -4.86 | $100,862.70 | 15.0% |
-| **Sleeve B: Frank-Wolfe Polytope Sizer** | +$28,863.66 | 2.49 | 5.08 | $8,467.02 | 31.7% |
-| *Benchmark: Uncapped Top-of-Book Sizing* | -$261,688.50 | -3.24 | -4.08 | $261,688.50 | 8.3% |
-| **Sleeve C: Glosten-Milgrom Market Maker** | +$4,385.99 | 3.68 | 5.51 | $2,011.39 | 70.0% |
-| *Benchmark: Symmetric Midpoint Quoting* | -$92,138.05 | -39.26 | -14.74 | $92,138.05 | 1.7% |
-
-The naive models lose money under real friction. Quoting symmetric midpoints without tracking flow toxicity leads to adverse selection during price jumps, and flat Black-Scholes systematically misprices wing probabilities.
-
----
-
-## 5. Build & Verification
-
-```bash
-# Build C++20 engine and run all 22 invariant, pricing, and live-data tests
-make test
-
-# Run standalone C++ benchmarks (5M order book replay, SVI grid, Frank-Wolfe solver)
-make bench
-
-# Re-run full analysis pipeline and regenerate data bundles
-make all
-
-# Serve the interactive HTML5 cockpit locally
-make serve
+```sh
+make study              # Both observations, midpoint comparison and resolution checks
+make serve              # Open http://localhost:8766 for the bundled interactive notebook
 ```
 
-### Test Suite (`tests/`, 22/22 passing)
-- `tests/test_lob_invariants.py`: FIFO queue priority, CME quantity modification rules, post-only, IOC partial fills, atomic FOK sweep semantics, and 120,000-operation order ID conservation across Knuth backward-shift deletions.
-- `tests/test_svi_density.py`: Durrleman no-arbitrage conditions ($g(k) \ge 0$), calendar monotonicity, closed-form Breeden-Litzenberger parity against finite differences, risk-neutral density integration to 1, and first-moment martingale consistency.
-- `tests/test_frank_wolfe_polytope.py`: Numerical parity against SciPy SLSQP ($<10^{-6}$ KL difference), separating-hyperplane arbitrage detection, and concavity in multi-level L2 depth sizing.
-- `tests/test_glosten_milgrom_mm.py`: Martingale property of Bayesian posterior updates ($\mathbb{E}[\pi_{t+1} \mid \mathcal{F}_t] = \pi_t$), inventory-skew monotonicity, and quote adjustments under informed flow.
-- `tests/test_walkforward_no_leakage.py`: Zero look-ahead leakage under future data corruption tests.
-- `tests/test_live_empirical_bundle.py`: Verification of Kalshi fee formulas, live Deribit surface positivity, intraday variance curves, and absence of locked cross-venue arbitrages on real market snapshots.
-- `tests/test_desk_greeks_and_slv.py`: Broadie-Glasserman-Kou barrier shift, call-spread replication bounds, pin gamma sign reversal, and out-of-sample error bounds on SLV calibration.
+To inspect every quote row and pricing certificate, run `PYTHONPATH=src python -m polysurface.research --full`. To record a new observation, run `PYTHONPATH=src python -m polysurface.capture /tmp/new-btc.json.gz` and replay it with `PYTHONPATH=src python -m polysurface.research --followup /tmp/new-btc.json.gz`. Each response retains its request URL and receipt time. New data is written to a fresh file.
 
----
+For the full pipeline, install CMake 3.16+, Make, a C++20 compiler, and the Python dependencies in a virtual environment.
 
-## 6. References & Documentation
+```sh
+python -m pip install -e .
+make test               # Matching, pricing, solver and execution invariants
+make bench              # Time a synthetic 5M-message in-memory replay on this machine
+make all                # Refit, run simulations and regenerate the JSON and HTML
+```
 
-- [Technical Interview Notes & Market Mechanics](docs/TRADER_MASTERCLASS_GUIDE.md): Mathematical derivations, risk-neutral density extraction, barrier corrections, and interview questions.
-- [Resume Bullets & Cold Outreach Kit](docs/resume_and_cold_email_kit.md): Plain-English project bullets and email templates for trading desks.
+**Data provenance.** The raw bundle records a fetch start of 2026-11-17 23:31:56 UTC. The two CSVs with “empirical” in their filenames are generated fixtures. The 90-day strategy comparison generates its own regimes, flow and mispricings. It books 21-day settlement P&L against entry dates, so its curve omits daily marks and collateral. The seven-contract Polymarket barrier exercise fits a weighted average of two touch probabilities to quoted mids. Its leave-one-contract-out error measures fit within the same snapshot. Fresh captures from `make fetch-live` go to `artifacts/latest_live_capture.json`. [Fixture generator](src/polysurface/data_connector.py) · [Market simulator](src/polysurface/simulator.py)
+
+**Systems work.** The C++20 book uses fixed storage, FIFO price queues, indexed cancels and IOC/FOK handling. The benchmark records all five replay runs and reports the median in the notebook. Its operation percentiles summarize 16-operation batch averages. The Frank–Wolfe solver, SVI grid checks and market-maker simulations are available in the full pipeline. [Interactive notebook](docs/index.html) · [Interview walkthrough](docs/TRADER_MASTERCLASS_GUIDE.md)
+
+[Résumé wording and outreach draft](docs/resume_and_cold_email_kit.md)

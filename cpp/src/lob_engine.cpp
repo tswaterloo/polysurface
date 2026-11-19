@@ -1025,8 +1025,6 @@ LobBenchmarkResult run_lob_benchmark(int64_t num_messages, uint64_t seed) {
     for (int s = 0; s < kSamples; ++s) {
         // Seed resting spread
         const uint64_t b0 = oid_base;
-        std::vector<uint64_t> ids;
-        ids.reserve(kBatch * 2);
 
         // 1. Resting Add batch
         const auto ta0 = std::chrono::steady_clock::now();
@@ -1036,7 +1034,6 @@ LobBenchmarkResult run_lob_benchmark(int64_t num_messages, uint64_t seed) {
             const uint64_t id = oid_base++;
             const AddResult ar = lat_book.add_limit(id, side, tick, 25, static_cast<uint32_t>(b), false, 0);
             lat_sink += static_cast<uint64_t>(ar.resting_qty);
-            ids.push_back(id);
         }
         const auto ta1 = std::chrono::steady_clock::now();
         add_lat.push_back(std::chrono::duration<double, std::nano>(ta1 - ta0).count() / kBatch);
@@ -1050,7 +1047,7 @@ LobBenchmarkResult run_lob_benchmark(int64_t num_messages, uint64_t seed) {
         const auto tm1 = std::chrono::steady_clock::now();
         modify_lat.push_back(std::chrono::duration<double, std::nano>(tm1 - tm0).count() / kBatch);
 
-        // 3. Cancel half + match remaining half
+        // 3. Cancel all outstanding orders in this batch
         const auto tc0 = std::chrono::steady_clock::now();
         for (int b = 0; b < kBatch; ++b) {
             lat_sink += static_cast<uint64_t>(lat_book.cancel(b0 + static_cast<uint64_t>(b)));
@@ -1121,8 +1118,9 @@ MmSessionResult simulate_mm_session(
     // Public market mid evolves via Bayesian order flow; maker's internal pi_belief tracks it cleanly
     double market_mid = std::clamp(true_prob_init, 0.04, 0.96);
     double pi_belief = std::clamp(market_mid + 0.30 * svi_signal_edge, 0.03, 0.97);
-    double alpha_hat = std::clamp(alpha_true * 0.70, 0.08, 0.65);
+    double alpha_hat = 0.20;
 
+    constexpr double assumed_precision = 0.85;  // Maker assumption independent of the flow generator.
     int32_t inventory = 0;
     double cash = 0.0;
     double spread_capture = 0.0;
@@ -1212,11 +1210,11 @@ MmSessionResult simulate_mm_session(
         } else if (strategy_mode == 2) {
             // Glosten-Milgrom Bayesian + VPIN + Queue-Reactive + SVI Anchor
             alpha_hat = std::clamp(0.08 + 0.65 * cur_vpin, 0.05, 0.80);
-            const double p_buy = pi_belief * (alpha_hat * psi_precision + 0.5 * (1.0 - alpha_hat)) +
-                                 (1.0 - pi_belief) * (alpha_hat * (1.0 - psi_precision) + 0.5 * (1.0 - alpha_hat));
+            const double p_buy = pi_belief * (alpha_hat * assumed_precision + 0.5 * (1.0 - alpha_hat)) +
+                                 (1.0 - pi_belief) * (alpha_hat * (1.0 - assumed_precision) + 0.5 * (1.0 - alpha_hat));
             const double p_sell = 1.0 - p_buy;
-            const double exp_v_buy = (pi_belief * (alpha_hat * psi_precision + 0.5 * (1.0 - alpha_hat))) / std::max(1e-9, p_buy);
-            const double exp_v_sell = (pi_belief * (alpha_hat * (1.0 - psi_precision) + 0.5 * (1.0 - alpha_hat))) / std::max(1e-9, p_sell);
+            const double exp_v_buy = (pi_belief * (alpha_hat * assumed_precision + 0.5 * (1.0 - alpha_hat))) / std::max(1e-9, p_buy);
+            const double exp_v_sell = (pi_belief * (alpha_hat * (1.0 - assumed_precision) + 0.5 * (1.0 - alpha_hat))) / std::max(1e-9, p_sell);
 
             // GM regret-free adverse-selection half-spread
             const double gm_half_spread = 0.5 * std::max(0.0, exp_v_buy - exp_v_sell);
@@ -1250,8 +1248,9 @@ MmSessionResult simulate_mm_session(
         const int32_t new_bid_tick = static_cast<int32_t>(std::llround(bid_px * 10000.0));
         const int32_t new_ask_tick = static_cast<int32_t>(std::llround(ask_px * 10000.0));
 
-        const bool can_bid = (inventory + kBaseLot <= max_inventory);
-        const bool can_ask = (inventory - kBaseLot >= -max_inventory);
+        const bool pull_toxic = strategy_mode == 2 && cur_vpin > vpin_thresh && (t & 3) != 0;
+        const bool can_bid = inventory + kBaseLot <= max_inventory && !(pull_toxic && net_buy_minus_sell < -8);
+        const bool can_ask = inventory - kBaseLot >= -max_inventory && !(pull_toxic && net_buy_minus_sell > 8);
 
         if (maker_bid_id != 0ULL && (!book.has_order(maker_bid_id) || !can_bid || maker_bid_tick != new_bid_tick)) {
             if (book.has_order(maker_bid_id)) {
@@ -1272,24 +1271,9 @@ MmSessionResult simulate_mm_session(
             maker_ask_id = 0ULL;
         }
 
-        // Queue-reactive front-running protection: cancel exposed quote under toxic VPIN burst
-        // Realistic API/gateway cancel latency: 25% of burst ticks execute before cancel hits venue
-        if (strategy_mode == 2 && cur_vpin > vpin_thresh && ((t & 3) != 0)) {
-            if (maker_bid_id != 0ULL && net_buy_minus_sell < -8) {
-                book.cancel(maker_bid_id);
-                maker_bid_id = 0ULL;
-                ++toxic_cancels;
-            }
-            if (maker_ask_id != 0ULL && net_buy_minus_sell > 8) {
-                book.cancel(maker_ask_id);
-                maker_ask_id = 0ULL;
-                ++toxic_cancels;
-            }
-        }
-
         if (can_bid && maker_bid_id == 0ULL) {
             const uint64_t oid = next_oid++;
-            const int32_t quote_sz = (in_burst && (seed % 4ULL == 0ULL)) ? 30 : kBaseLot;
+            const int32_t quote_sz = kBaseLot;
             const AddResult ar = book.add_limit(oid, kSideBid, new_bid_tick, quote_sz, static_cast<uint32_t>(t), true, 1);
             if (ar.resting_qty > 0) {
                 maker_bid_id = oid;
@@ -1298,7 +1282,7 @@ MmSessionResult simulate_mm_session(
         }
         if (can_ask && maker_ask_id == 0ULL) {
             const uint64_t oid = next_oid++;
-            const int32_t quote_sz = (in_burst && (seed % 4ULL == 0ULL)) ? 30 : kBaseLot;
+            const int32_t quote_sz = kBaseLot;
             const AddResult ar = book.add_limit(oid, kSideAsk, new_ask_tick, quote_sz, static_cast<uint32_t>(t), true, 1);
             if (ar.resting_qty > 0) {
                 maker_ask_id = oid;
@@ -1331,23 +1315,17 @@ MmSessionResult simulate_mm_session(
         const int32_t prev_bid_qty = (maker_bid_id != 0ULL) ? book.order_qty(maker_bid_id) : 0;
         const int32_t prev_ask_qty = (maker_ask_id != 0ULL) ? book.order_qty(maker_ask_id) : 0;
 
+        // Every arriving order may interact with background liquidity, even if our maker pulled.
+        double limit_px;
         if (taker_side == kSideBid) {
-            const double max_willing = is_informed
-                ? (true_outcome == 1 ? 0.99 : market_mid + 0.006)
-                : (market_mid + 1.55 * half_spread_base);
-            if (maker_ask_id != 0ULL && (static_cast<double>(maker_ask_tick) * 1e-4) <= max_willing) {
-                const AddResult ar = book.add_limit(next_oid++, kSideBid, maker_ask_tick, taker_lot, static_cast<uint32_t>(t), false, 0);
-                (void)ar;
-            }
+            limit_px = is_informed ? (true_outcome == 1 ? 0.99 : market_mid + 0.006)
+                                   : market_mid + 1.55 * half_spread_base;
         } else {
-            const double min_willing = is_informed
-                ? (true_outcome == 0 ? 0.01 : market_mid - 0.006)
-                : (market_mid - 1.55 * half_spread_base);
-            if (maker_bid_id != 0ULL && (static_cast<double>(maker_bid_tick) * 1e-4) >= min_willing) {
-                const AddResult ar = book.add_limit(next_oid++, kSideAsk, maker_bid_tick, taker_lot, static_cast<uint32_t>(t), false, 0);
-                (void)ar;
-            }
+            limit_px = is_informed ? (true_outcome == 0 ? 0.01 : market_mid - 0.006)
+                                   : market_mid - 1.55 * half_spread_base;
         }
+        const int32_t limit_tick = std::clamp(static_cast<int32_t>(std::llround(10000 * limit_px)), 1, 9999);
+        book.add_limit(next_oid++, taker_side, limit_tick, taker_lot, static_cast<uint32_t>(t), false, kFlagIOC);
 
         const int32_t post_bid_qty = (maker_bid_id != 0ULL) ? book.order_qty(maker_bid_id) : 0;
         const int32_t post_ask_qty = (maker_ask_id != 0ULL) ? book.order_qty(maker_ask_id) : 0;
@@ -1360,8 +1338,7 @@ MmSessionResult simulate_mm_session(
             cash -= static_cast<double>(bought) * px;
             inventory += bought;
             fills_bid += 1;
-            spread_capture += static_cast<double>(bought) * std::max(0.0, market_mid - px);
-            adv_selection_cost += static_cast<double>(bought) * std::max(0.0, px - v_true) * 0.25;
+            spread_capture += static_cast<double>(bought) * (market_mid - px);
             if (post_bid_qty == 0) maker_bid_id = 0ULL;
         }
         if (sold > 0) {
@@ -1369,16 +1346,18 @@ MmSessionResult simulate_mm_session(
             cash += static_cast<double>(sold) * px;
             inventory -= sold;
             fills_ask += 1;
-            spread_capture += static_cast<double>(sold) * std::max(0.0, px - market_mid);
-            adv_selection_cost += static_cast<double>(sold) * std::max(0.0, v_true - px) * 0.25;
+            spread_capture += static_cast<double>(sold) * (px - market_mid);
             if (post_ask_qty == 0) maker_ask_id = 0ULL;
         }
 
+        max_abs_inv = std::max(max_abs_inv, std::abs(inventory));
+        const double pre_flow_mid = market_mid;
+
         // 3. Sequential Bayes belief update + realistic market_mid price discovery
-        const double l_pi_buy = pi_belief * (alpha_hat * psi_precision + 0.5 * (1.0 - alpha_hat));
-        const double l_no_buy = (1.0 - pi_belief) * (alpha_hat * (1.0 - psi_precision) + 0.5 * (1.0 - alpha_hat));
-        const double l_pi_sell = pi_belief * (alpha_hat * (1.0 - psi_precision) + 0.5 * (1.0 - alpha_hat));
-        const double l_no_sell = (1.0 - pi_belief) * (alpha_hat * psi_precision + 0.5 * (1.0 - alpha_hat));
+        const double l_pi_buy = pi_belief * (alpha_hat * assumed_precision + 0.5 * (1.0 - alpha_hat));
+        const double l_no_buy = (1.0 - pi_belief) * (alpha_hat * (1.0 - assumed_precision) + 0.5 * (1.0 - alpha_hat));
+        const double l_pi_sell = pi_belief * (alpha_hat * (1.0 - assumed_precision) + 0.5 * (1.0 - alpha_hat));
+        const double l_no_sell = (1.0 - pi_belief) * (alpha_hat * assumed_precision + 0.5 * (1.0 - alpha_hat));
         double bayes_next = pi_belief;
         if (taker_side == kSideBid) {
             bayes_next = l_pi_buy / std::max(1e-12, l_pi_buy + l_no_buy);
@@ -1393,13 +1372,12 @@ MmSessionResult simulate_mm_session(
         market_mid = std::clamp(market_mid + flow_impact + catalyst_drift + (rng.uniform01() - 0.5) * 0.0016, 0.02, 0.98);
         pi_belief = std::clamp(0.92 * pi_belief + 0.08 * market_mid, 0.02, 0.98);
 
-        // 4. Static SVI Call-Spread Hedge for strategy_mode == 2 when |inventory| >= hedge_threshold
-        // Options reprice ahead of PM during toxic bursts (55% lead) vs tight cross-venue spread in calm flow
+        adv_selection_cost += (bought - sold) * (pre_flow_mid - market_mid);
+
+        // Optional inventory reduction in an idealized equivalent binary.
         if (strategy_mode == 2 && std::abs(inventory) >= hedge_threshold) {
             const int32_t hedge_qty = inventory / 2;
-            const double lead_w = in_burst ? 0.50 : 0.13;
-            const double opt_lead_mid = (1.0 - lead_w) * market_mid + lead_w * v_true;
-            const double hedge_px = std::clamp(opt_lead_mid + 0.15 * svi_signal_edge, 0.02, 0.98);
+            const double hedge_px = market_mid;  // Idealized equivalent binary hedge at the public mark.
             const double cost = static_cast<double>(std::abs(hedge_qty)) * (hedge_cost_bps * 1e-4);
             const double net_hc = static_cast<double>(hedge_qty) * hedge_px - cost;
             hedge_cash += net_hc;
@@ -1408,15 +1386,12 @@ MmSessionResult simulate_mm_session(
             inventory -= hedge_qty;
         }
 
-        max_abs_inv = std::max(max_abs_inv, std::abs(inventory));
         if (out_pnl_path != nullptr) {
             out_pnl_path[t] = cash + static_cast<double>(inventory) * market_mid;
         }
     }
 
-    // Mark residual inventory at end-of-session equilibrium mid + realistic binary settlement gap shock
-    const double gap_w = (alpha_true >= 0.35) ? 0.94 : ((alpha_true >= 0.20 || (seed % 3ULL == 0ULL)) ? 0.78 : 0.35);
-    const double settle_mark = (1.0 - gap_w) * market_mid + gap_w * v_true;
+    const double settle_mark = v_true;  // Binary contracts resolve to zero or one.
     const double total_pnl = cash + static_cast<double>(inventory) * settle_mark;
     const double hedge_pnl = hedge_cash - hedge_sold_qty * settle_mark;
     const double inv_carry_pnl = total_pnl - spread_capture + adv_selection_cost - hedge_pnl;

@@ -285,9 +285,7 @@ def evaluate_bundle_realized_pnl(
             take = min(rem, float(sz_lvl[lvl]))
             notional += take * float(px_lvl[lvl])
             rem -= take
-        if rem > 0.0:
-            worst = min(0.995, float(px_lvl[-1]) + 0.06) if di > 0 else max(0.005, float(px_lvl[-1]) - 0.06)
-            notional += rem * worst
+        exec_qty -= rem  # Unquoted depth cannot be filled or settled.
 
         state_bit = float(A[i, realized_state])
         if di > 0:

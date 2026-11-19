@@ -107,7 +107,7 @@ def run_mm_comparison_c_l3(
     hedge_threshold: int = 70,
     hedge_cost_bps: float = 15.0,
 ) -> dict[str, dict[str, object]]:
-    """Run identical L3 order stream through C++20 L3OrderBook across 3 MM architectures."""
+    """Compare simulated flow with shared seeds three quoting policies on the C++20 book."""
     modes = {
         "naive_mid": 0,
         "avellaneda_stoikov": 1,

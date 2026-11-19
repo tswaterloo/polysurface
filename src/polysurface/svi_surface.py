@@ -21,6 +21,8 @@ class SviSliceFit:
     sigma: float
     min_durrleman_g: float
     rmse_iv_bps: float
+    optimizer_message: str = ""
+    optimizer_converged: bool | None = None
 
 
 @dataclass
@@ -179,6 +181,8 @@ def calibrate_svi_surface(
                 sigma=float(p[4]),
                 min_durrleman_g=min_g,
                 rmse_iv_bps=rmse_bps,
+                optimizer_message=str(res.message),
+                optimizer_converged=bool(res.success),
             )
         )
     return fits

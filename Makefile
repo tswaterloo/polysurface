@@ -1,11 +1,14 @@
 PYTHON ?= python3
 BUILD_DIR := build
 
-.PHONY: all build test bench serve fetch-live record-live clean
+.PHONY: study all build test bench serve fetch-live record-live clean
 
 build:
 	cmake -S . -B $(BUILD_DIR) -DCMAKE_BUILD_TYPE=Release
 	cmake --build $(BUILD_DIR) -j
+
+study:
+	PYTHONPATH=src $(PYTHON) -m polysurface.research
 
 test: build
 	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -v

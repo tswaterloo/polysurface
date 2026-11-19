@@ -1,4 +1,4 @@
-"""Strict zero-leakage causal walk-forward backtest across all 3 Polysurface sleeves & 4 benchmarks."""
+"""Seeded strategy simulation, with settlement P&L grouped by trade entry day."""
 
 from __future__ import annotations
 
@@ -93,7 +93,7 @@ def run_walkforward_backtest(
     day_states: list[DailyMarketState],
     warmup_days: int = 30,
     mm_events_per_day: int = 800,
-    mm_notional_per_unit: float = 16.0,
+    mm_notional_per_unit: float = 1.0,
 ) -> dict[str, object]:
     """
     Strictly causal walk-forward backtest:
@@ -195,7 +195,6 @@ def run_walkforward_backtest(
         opt_ev = float(fw_out["sizer"]["optimal_net_ev"])
 
         if bool(fw_out["bidask"]["arb_found"]) and opt_ev > 10.0:
-            scale = 65.0
             res_fw = evaluate_bundle_realized_pnl(
                 delta=delta_fw,
                 lot_size=opt_lot,
@@ -209,7 +208,7 @@ def run_walkforward_backtest(
                 partial_fill_seed=st.mm_seed + 11,
                 legging_shock_vol=0.065,
             )
-            sleeves["fw_polytope_arb"][idx] = res_fw["realized_pnl"] * scale
+            sleeves["fw_polytope_arb"][idx] = res_fw["realized_pnl"]
 
             # Naive Uncapped Top-of-Book: ignores L2 depth depletion and blasts 20,000 lots across legs
             res_uncap = evaluate_bundle_realized_pnl(
@@ -222,10 +221,10 @@ def run_walkforward_backtest(
                 ask_prices=st.lattice_ask_prices,
                 ask_sizes=st.lattice_ask_sizes,
                 taker_fee_bps=8.0,
-                partial_fill_seed=st.mm_seed + 29,
-                legging_shock_vol=0.095,
+                partial_fill_seed=st.mm_seed + 11,
+                legging_shock_vol=0.065,
             )
-            sleeves["naive_uncapped_arb"][idx] = res_uncap["realized_pnl"] * scale
+            sleeves["naive_uncapped_arb"][idx] = res_uncap["realized_pnl"]
 
         # Naive Pairwise Yes/No + Single-Partition Scanner
         pw_delta, pw_edge = pairwise_yes_no_scanner_baseline(
@@ -245,7 +244,7 @@ def run_walkforward_backtest(
                 partial_fill_seed=st.mm_seed + 41,
                 legging_shock_vol=0.045,
             )
-            sleeves["naive_pairwise_arb"][idx] = res_pw["realized_pnl"] * 65.0
+            sleeves["naive_pairwise_arb"][idx] = res_pw["realized_pnl"]
 
         # --- 3. Glosten-Milgrom + Queue-Reactive + SVI MM vs Naive Mid MM ---
         mm_gm = simulate_mm_session_native(
@@ -282,9 +281,9 @@ def run_walkforward_backtest(
             hedge_cost_bps=12.0,
             return_path=False,
         )
-        # Scale unit PM contracts ($1.00 notional) to realistic daily desk book size
-        sleeves["gm_qr_mm"][idx] = float(mm_gm["total_pnl"]) * (mm_notional_per_unit * 2.2)
-        sleeves["naive_sym_mid_mm"][idx] = float(mm_naive["total_pnl"]) * (mm_notional_per_unit * 2.2)
+        # Currency per simulated unit, shared across the two policies.
+        sleeves["gm_qr_mm"][idx] = float(mm_gm["total_pnl"]) * mm_notional_per_unit
+        sleeves["naive_sym_mid_mm"][idx] = float(mm_naive["total_pnl"]) * mm_notional_per_unit
 
         daily_records.append({
             "day": st.day,

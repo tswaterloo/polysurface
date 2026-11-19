@@ -1,4 +1,4 @@
-"""Real public REST market data connector (Deribit / Polymarket / Kalshi) + offline empirical snapshots."""
+"""Real public REST market data connector (Deribit / Polymarket / Kalshi) + generated offline fixtures."""
 
 from __future__ import annotations
 
@@ -93,7 +93,7 @@ def fetch_live_snapshots(save_dir: Path | None = None) -> dict[str, object]:
 
 def ensure_empirical_datasets() -> tuple[Path, Path]:
     """
-    Create realistic offline empirical snapshot CSVs modeled on Deribit BTC option smiles
+    Create seeded synthetic CSV fixtures modeled on Deribit BTC option smiles
     and Polymarket/Kalshi BTC x FOMC binary markets if not already present.
     """
     ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)

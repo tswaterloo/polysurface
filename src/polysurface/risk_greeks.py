@@ -178,7 +178,7 @@ def compute_desk_greeks_and_stress(
     # Deribit 08Z call spread expired at S = k_atm (pays 0.50 -> net 0 vs entry), leaving the
     # 14h naked perp-delta proxy (~0.50 * notional) exposed across the -3.5% cash-hour reversal:
     cs_pay_der = float(np.clip((k_atm - (k_atm - dk_atm)) / (2.0 * dk_atm), 0.0, 1.0))
-    whipsaw_hedged = whipsaw_unhedged * 0.45 + hedge_ratio * (cs_mid_pin - cs_pay_der) * notional_per_leg
+    whipsaw_hedged = whipsaw_unhedged + hedge_ratio * (cs_mid_pin - cs_pay_der) * notional_per_leg
     scenarios.append({
         "name": "3. 14h Clock-Gap Whipsaw (08Z Pin -> 22Z -3.5%)",
         "shock_spec": "Deribit settles @ K, Kalshi settles -3.5% lower",
@@ -189,10 +189,10 @@ def compute_desk_greeks_and_stress(
     # Scenario 4: ATM Terminal Pin Corridor [K - $250, K + $250]
     # Long 100k digital settles 1.0 above vs 0.0 below while short Deribit CS [K-4%, K+4%] settles ~0.50!
     pin_worst_u = -pm_entry_atm * notional_per_leg
-    pin_hedged = (0.0 - pm_entry_atm + hedge_ratio * (cs_mid_pin - 0.48)) * notional_per_leg
+    pin_hedged = (0.0 - pm_entry_atm + hedge_ratio * (cs_mid_pin - np.clip(0.5 - 150.0 / (2 * dk_atm), 0, 1))) * notional_per_leg
     scenarios.append({
         "name": "4. Terminal Pin Corridor (Spot = K_atm - $150)",
-        "shock_spec": "Digital settles $0 while [K-4%, K+4%] CS settles 48c",
+        "shock_spec": "Digital settles $0 while [K-4%, K+4%] spread settles on its linear ramp",
         "unhedged_pnl": float(pin_worst_u),
         "hedged_pnl": float(pin_hedged),
         "dominant_greek": "Discrete Call-Spread Pin Risk",
@@ -200,8 +200,8 @@ def compute_desk_greeks_and_stress(
     # Scenario 5: Kalshi BRTI vs Deribit Index 45 bps Settlement Basis Dislocation
     s5_base_p = _eval_bl_prob(fit, k_atm, k_atm)
     s5_brti_p = _eval_bl_prob(fit, k_atm * 0.9955, k_atm)
-    basis_pnl_u = (s5_brti_p - s5_base_p) * notional_per_leg * 1.5
-    basis_pnl_h = basis_pnl_u * 0.55
+    basis_pnl_u = (s5_brti_p - s5_base_p) * notional_per_leg
+    basis_pnl_h = basis_pnl_u  # Deribit index held fixed under a pure BRTI basis shock.
     scenarios.append({
         "name": "5. BRTI vs Deribit Index 45 bps Basis Shock",
         "shock_spec": "60s BRTI TWAP lags perp by -45 bps at close",
